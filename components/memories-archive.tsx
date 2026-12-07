@@ -216,7 +216,11 @@ export function MemoriesArchive({
 
   const scope = memoryScopeFor(view, category);
   const load = useCallback(async () => {
-    if (access !== "owner") return;
+    if (access !== "owner") {
+      // Signed out (or the archive is off): drop anything an earlier viewer left in this tab.
+      syncMemoriesCacheViewer(null);
+      return;
+    }
     const petId = pet?.petId ?? null;
     const petName = pet?.petName ?? "";
     syncMemoriesCacheViewer(viewerKey);
