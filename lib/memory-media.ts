@@ -137,3 +137,57 @@ export function toDisplayAssets(
   }
   return { assets: available, failedCount, missingThumbnails };
 }
+
+/**
+ * What a Memories screen needs from the archive:
+ * - "all": every memory with signed media (the archive grid and older callers; the default)
+ * - "summary": folder counts and the photo-folder cover only (the folder index)
+ * - "photo" / "video": only memories with media of that kind (one folder)
+ * - "meta": no timeline at all (the Polaroid and Letter folders)
+ */
+export type MemoryScope = "all" | "summary" | "photo" | "video" | "meta";
+
+export function parseMemoryScope(value: string | null | undefined): MemoryScope {
+  return value === "summary" || value === "photo" || value === "video" || value === "meta" ? value : "all";
+}
+
+export function mediaKindOf(contentType: string): "photo" | "video" | null {
+  if (contentType.startsWith("image/")) return "photo";
+  if (contentType.startsWith("video/")) return "video";
+  return null;
+}
+
+/** The assets a scope shows. Unscoped views keep every asset as before. */
+export function assetsForScope<T extends { content_type: string }>(assets: readonly T[], scope: MemoryScope): T[] {
+  if (scope === "photo" || scope === "video") return assets.filter((asset) => mediaKindOf(asset.content_type) === scope);
+  return [...assets];
+}
+
+export type MemoryFolderSummary = {
+  photoCount: number;
+  videoCount: number;
+};
+
+/**
+ * Folder counts as the folder index shows them: one per photo or video file, across
+ * memories in newest-first order. Also returns the first photo, which is the folder cover.
+ */
+export function summarizeMemoryMedia<T extends { content_type: string }>(
+  items: readonly { assets: readonly T[] }[],
+): { summary: MemoryFolderSummary; cover: T | null } {
+  let photoCount = 0;
+  let videoCount = 0;
+  let cover: T | null = null;
+  for (const item of items) {
+    for (const asset of item.assets) {
+      const kind = mediaKindOf(asset.content_type);
+      if (kind === "photo") {
+        photoCount += 1;
+        cover ??= asset;
+      } else if (kind === "video") {
+        videoCount += 1;
+      }
+    }
+  }
+  return { summary: { photoCount, videoCount }, cover };
+}

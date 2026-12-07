@@ -258,7 +258,8 @@ test("P1 customer home, profile, memories, and settings stay on existing auth an
   assert.match(tabRoutes, /\/dashboard\/memorial\$\{petQuery\}/);
   assert.match(tabRoutes, /pet: "\/my\/pets"/);
   assert.match(tabRoutes, /memoriesMonthHref\(petId\)/);
-  assert.match(readFileSync("app/memories/page.tsx", "utf8"), /loadPetHome/);
+  // The Memories screen reads only the pet list and avatars from the same pet-first archive data layer.
+  assert.match(readFileSync("app/memories/page.tsx", "utf8"), /loadMemoriesPets/);
   assert.doesNotMatch(readFileSync("app/memories/page.tsx", "utf8"), /LifeArchiveAccessRequired|eternal-beam-access/);
   assert.match(petsPage, /PetRoster/);
   assert.doesNotMatch(petsPage, /PetFirstHome/);

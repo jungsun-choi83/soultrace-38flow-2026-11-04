@@ -59,12 +59,124 @@ type MediaHit = {
   kind: "image" | "video";
 };
 
+type MemoryScope = "all" | "summary" | "photo" | "video" | "meta";
+
+type FolderSummary = {
+  photoCount: number;
+  videoCount: number;
+  cover: MemoryLibraryItem["assets"][number] | null;
+};
+
+type MemoriesView = {
+  items: MemoryLibraryItem[];
+  letters: JourneyLetter[];
+  summary: FolderSummary | null;
+};
+
+/** What each screen asks the server for. The folder index needs counts only; a folder needs its own kind. */
+function memoryScopeFor(view: "archive" | "months", category: MemoryFolderCategory | null): MemoryScope {
+  if (view !== "months") return "all";
+  if (!category) return "summary";
+  return category === "photo" || category === "video" ? category : "meta";
+}
+
+/**
+ * In-memory cache for this tab only (never written to storage), keyed by signed-in viewer.
+ * A cached screen renders at once and is refreshed in the background. A different viewer,
+ * or a signed-out response, clears it.
+ */
+const SIGNED_LINK_REUSE_MS = 40 * 60 * 1000;
+const memoriesCache: {
+  viewer: string | null;
+  views: Map<string, MemoriesView>;
+  links: Map<string, { url: string; thumbUrl?: string; signedAt: number }>;
+} = { viewer: null, views: new Map(), links: new Map() };
+
+function syncMemoriesCacheViewer(viewer: string | null) {
+  if (memoriesCache.viewer !== viewer) {
+    memoriesCache.viewer = viewer;
+    memoriesCache.views.clear();
+    memoriesCache.links.clear();
+  }
+}
+
+function clearMemoriesCache() {
+  memoriesCache.views.clear();
+  memoriesCache.links.clear();
+}
+
+function forgetPetMemories(petId: string) {
+  for (const key of [...memoriesCache.views.keys()]) {
+    if (key.startsWith(`${petId}:`)) memoriesCache.views.delete(key);
+  }
+}
+
+/** Keeps an asset's earlier signed links while they are still fresh, so the browser reuses its cached copy. */
+function withStableLinks<T extends { assetId: string; url: string; thumbUrl?: string }>(asset: T): T {
+  if (asset.url.startsWith("/")) return asset;
+  const now = Date.now();
+  const known = memoriesCache.links.get(asset.assetId);
+  if (known && now - known.signedAt < SIGNED_LINK_REUSE_MS && (known.thumbUrl || !asset.thumbUrl)) {
+    return { ...asset, url: known.url, thumbUrl: known.thumbUrl };
+  }
+  memoriesCache.links.set(asset.assetId, { url: asset.url, thumbUrl: asset.thumbUrl, signedAt: now });
+  return asset;
+}
+
+/** Loads one Memories screen for a pet: its scoped archive data merged with saved Polaroids. */
+async function fetchMemoriesView(petId: string | null, petName: string, requestedScope: MemoryScope): Promise<MemoriesView | "login" | "unavailable"> {
+  const [response, gallery] = await Promise.all([
+    petId ? fetch(`/api/my/pets/${petId}/memories?scope=${requestedScope}`) : Promise.resolve(null),
+    fetchMyPolaroids().catch(() => []),
+  ]);
+  if (response?.status === 401) return "login";
+  const body = response?.ok
+    ? await response.json() as { timeline?: MemoryLibraryItem[]; polaroids?: SavedPolaroidMemory[]; letters?: JourneyLetter[]; summary?: FolderSummary }
+    : { timeline: [], polaroids: [], letters: [] };
+  if (petId && response && !response.ok && gallery.length === 0) return "unavailable";
+  const timeline = (body.timeline ?? []).map((item) => ({
+    ...item,
+    place: item.place ?? null,
+    favorite: Boolean(item.favorite),
+    assets: item.assets.map(withStableLinks),
+  }));
+  const lowerName = petName.trim().toLowerCase();
+  const savedPolaroids = gallery.filter((item) => {
+    if (!petId) return true;
+    if (item.petId === petId) return true;
+    if (!item.petId) return true;
+    return lowerName.length > 0 && item.petName.trim().toLowerCase() === lowerName;
+  });
+  const seen = new Set<string>();
+  const polaroids = [
+    ...polaroidLibraryItems(body.polaroids ?? []),
+    ...polaroidLibraryItems(savedPolaroids.map((item) => ({
+      resultId: item.resultId,
+      petName: item.petName,
+      createdAt: item.createdAt,
+      imageUrl: myPolaroidImageUrl(item.resultId),
+    }))),
+  ].filter((item) => {
+    if (seen.has(item.entryId)) return false;
+    seen.add(item.entryId);
+    return true;
+  });
+  return {
+    items: [...timeline, ...polaroids],
+    letters: (body.letters ?? []).filter((letter) => letter.submissionId && letter.createdAt),
+    summary: body.summary
+      ? { ...body.summary, cover: body.summary.cover ? withStableLinks(body.summary.cover) : null }
+      : null,
+  };
+}
+
 const EMPTY_COPY = "아직 기록한 추억이 없어요. 우리 아이의 첫 사진이나 영상을 남겨보세요.";
 const VIDEO_ACCEPT = "video/mp4,video/webm,video/quicktime";
 const IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
 
 export function MemoriesArchive({
   access,
+  viewerKey = null,
   pets,
   selectedPetId,
   view = "archive",
@@ -73,6 +185,8 @@ export function MemoriesArchive({
   branch = null,
 }: {
   access: "guest" | "owner" | "unavailable";
+  /** The signed-in viewer, so cached screens are never shown to another account. */
+  viewerKey?: string | null;
   pets: MemoriesPet[];
   selectedPetId: string | null;
   view?: "archive" | "months";
@@ -85,6 +199,7 @@ export function MemoriesArchive({
   const pet = pets.find((item) => item.petId === selectedPetId) ?? null;
   const [items, setItems] = useState<MemoryLibraryItem[]>([]);
   const [letters, setLetters] = useState<JourneyLetter[]>([]);
+  const [summary, setSummary] = useState<FolderSummary | null>(null);
   const [loading, setLoading] = useState(access === "owner");
   const [loadError, setLoadError] = useState<"login" | "unavailable" | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -96,62 +211,65 @@ export function MemoriesArchive({
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const requestRef = useRef(0);
 
+  const scope = memoryScopeFor(view, category);
   const load = useCallback(async () => {
     if (access !== "owner") return;
+    const petId = pet?.petId ?? null;
+    const petName = pet?.petName ?? "";
+    syncMemoriesCacheViewer(viewerKey);
     const requestId = ++requestRef.current;
-    const requestedPetId = pet?.petId ?? null;
-    setLoading(true);
+    const cacheKey = `${petId}:${scope}`;
+    // A screen seen earlier in this tab opens at once; the full archive also covers every narrower screen.
+    const cached = memoriesCache.views.get(cacheKey)
+      ?? memoriesCache.views.get(`${petId}:all`)
+      // The Polaroid and Letter folders use the same Polaroids and letters the folder index loaded.
+      ?? (scope === "meta" ? memoriesCache.views.get(`${petId}:summary`) ?? null : null);
     setLoadError(null);
-    setItems([]);
-    setLetters([]);
     setSelected(null);
-    const [response, gallery] = await Promise.all([
-      pet ? fetch(`/api/my/pets/${pet.petId}/memories`) : Promise.resolve(null),
-      fetchMyPolaroids().catch(() => []),
-    ]);
+    if (cached) {
+      setItems(cached.items);
+      setLetters(cached.letters);
+      setSummary(cached.summary);
+      setLoading(false);
+    } else {
+      setLoading(true);
+      setItems([]);
+      setLetters([]);
+      setSummary(null);
+    }
+    const result = await fetchMemoriesView(petId, petName, scope);
     if (requestId !== requestRef.current) return;
     setLoading(false);
-    if (response?.status === 401) {
+    if (result === "login") {
+      clearMemoriesCache();
+      setItems([]);
+      setLetters([]);
+      setSummary(null);
       setLoadError("login");
       return;
     }
-    const body = response?.ok
-      ? await response.json() as { timeline?: MemoryLibraryItem[]; polaroids?: SavedPolaroidMemory[]; letters?: JourneyLetter[] }
-      : { timeline: [], polaroids: [], letters: [] };
-    if (pet && response && !response.ok && gallery.length === 0) {
-      setLoadError("unavailable");
+    if (result === "unavailable") {
+      if (!cached) setLoadError("unavailable");
       return;
     }
-    const timeline = (body.timeline ?? []).map((item) => ({
-      ...item,
-      place: item.place ?? null,
-      favorite: Boolean(item.favorite),
-    }));
-    const petName = pet?.petName.trim().toLowerCase() ?? "";
-    const savedPolaroids = gallery.filter((item) => {
-      if (!pet) return true;
-      if (item.petId === pet.petId) return true;
-      if (!item.petId) return true;
-      return petName.length > 0 && item.petName.trim().toLowerCase() === petName;
-    });
-    const seen = new Set<string>();
-    const polaroids = [
-      ...polaroidLibraryItems(body.polaroids ?? []),
-      ...polaroidLibraryItems(savedPolaroids.map((item) => ({
-        resultId: item.resultId,
-        petName: item.petName,
-        createdAt: item.createdAt,
-        imageUrl: myPolaroidImageUrl(item.resultId),
-      }))),
-    ].filter((item) => {
-      if (seen.has(item.entryId)) return false;
-      seen.add(item.entryId);
-      return true;
-    });
-    if (requestId !== requestRef.current || (pet?.petId ?? null) !== requestedPetId) return;
-    setLetters((body.letters ?? []).filter((letter) => letter.submissionId && letter.createdAt));
-    setItems([...timeline, ...polaroids]);
-  }, [access, pet]);
+    memoriesCache.views.set(cacheKey, result);
+    setItems(result.items);
+    setLetters(result.letters);
+    setSummary(result.summary);
+    if (scope === "summary" && petId) {
+      // Warm the photo and video folders once the folder index is showing, so opening one is instant.
+      const warm = () => {
+        for (const folder of ["photo", "video"] as const) {
+          if (memoriesCache.views.has(`${petId}:${folder}`)) continue;
+          void fetchMemoriesView(petId, petName, folder).then((view) => {
+            if (typeof view === "object" && memoriesCache.viewer === viewerKey) memoriesCache.views.set(`${petId}:${folder}`, view);
+          });
+        }
+      };
+      if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(warm, { timeout: 2000 });
+      else window.setTimeout(warm, 600);
+    }
+  }, [access, viewerKey, pet, scope]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -217,6 +335,7 @@ export function MemoriesArchive({
     form.reset();
     setSelected(null);
     setImportDraft(false);
+    forgetPetMemories(pet.petId);
     await load();
   }
 
@@ -245,6 +364,7 @@ export function MemoriesArchive({
     form.reset();
     setSelected(null);
     setImportDraft(false);
+    forgetPetMemories(pet.petId);
     await load();
   }
 
@@ -260,6 +380,7 @@ export function MemoriesArchive({
       setSaveError(true);
       return;
     }
+    forgetPetMemories(pet.petId);
     setItems((current) => current.map((item) => (item.entryId === hit.item.entryId ? { ...item, favorite } : item)));
     setSelected((current) => current && current.item.entryId === hit.item.entryId
       ? { ...current, item: { ...current.item, favorite } }
@@ -278,6 +399,7 @@ export function MemoriesArchive({
       setSaveError(true);
       return;
     }
+    forgetPetMemories(pet.petId);
     setItems((current) => current.filter((item) => item.entryId !== hit.item.entryId));
     setSelected(null);
   }
@@ -322,6 +444,7 @@ export function MemoriesArchive({
             branch={homeBranch}
             category={category}
             letters={letters}
+            summary={summary}
             loading={loading}
             pets={pets}
             selectedPetId={pet?.petId ?? null}
@@ -662,6 +785,7 @@ function CategoryFolderGrid({
   lang,
   hits,
   letters,
+  summary = null,
   className,
 }: {
   petId: string | null;
@@ -669,6 +793,8 @@ function CategoryFolderGrid({
   lang: "ko" | "en";
   hits: MediaHit[];
   letters: JourneyLetter[];
+  /** Server counts for photos and videos, when the index loaded without the whole archive. */
+  summary?: FolderSummary | null;
   className?: string;
 }) {
   const labels = CATEGORY_LABEL[lang];
@@ -676,15 +802,21 @@ function CategoryFolderGrid({
   return (
     <ul className={className ?? "grid grid-cols-2 gap-x-4 gap-y-6"}>
       {CATEGORY_ORDER.map((category) => {
-        const count = category === "letter" ? letters.length : hits.filter((hit) => mediaCategory(hit) === category).length;
-        const cover = category === "letter" ? null : hits.find((hit) => mediaCategory(hit) === category && hit.kind === "image");
+        const fromSummary = summary && (category === "photo" || category === "video");
+        const count = category === "letter"
+          ? letters.length
+          : fromSummary
+            ? (category === "photo" ? summary.photoCount : summary.videoCount)
+            : hits.filter((hit) => mediaCategory(hit) === category).length;
+        const hitCover = category === "letter" || fromSummary ? null : hits.find((hit) => mediaCategory(hit) === category && hit.kind === "image");
+        const summaryCover = fromSummary && category === "photo" ? summary.cover : null;
         return (
           <li key={category}>
             <MemoryFolderLink
               href={memoriesCategoryHref(petId, category, branch)}
               title={labels[category]}
               detail={count === 0 ? copy.emptyFolder : copy.count(count)}
-              cover={cover ? cover.thumbUrl ?? cover.url : null}
+              cover={summaryCover ? summaryCover.thumbUrl ?? summaryCover.url : hitCover ? hitCover.thumbUrl ?? hitCover.url : null}
               contain={category === "polaroid"}
             />
           </li>
@@ -703,6 +835,7 @@ function MonthFolders({
   branch,
   category,
   letters,
+  summary,
   loading,
   pets,
   selectedPetId,
@@ -719,6 +852,7 @@ function MonthFolders({
   branch: "living" | "memorial";
   category: MemoryFolderCategory | null;
   letters: JourneyLetter[];
+  summary: FolderSummary | null;
   loading: boolean;
   pets: MemoriesPet[];
   selectedPetId: string | null;
@@ -816,7 +950,7 @@ function MonthFolders({
       {pets.length > 1 ? <PetSwitchList pets={pets} selectedPetId={selectedPetId} hrefFor={(nextPetId) => memoriesMonthHref(nextPetId, null, branch)} onSwitchPet={onSwitchPet} /> : null}
       {pendingHref ? <div className="px-4"><DraftSwitch href={pendingHref} lang={lang} onStay={onStay} /></div> : null}
       {loading ? <p className="mt-6 px-4 text-sm text-[#1e4d3a]">{copy.loading}</p> : (
-        <CategoryFolderGrid petId={petId} branch={branch} lang={lang} hits={media} letters={letters} className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 px-4" />
+        <CategoryFolderGrid petId={petId} branch={branch} lang={lang} hits={media} letters={letters} summary={summary} className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 px-4" />
       )}
     </section>
   );

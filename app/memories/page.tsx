@@ -1,6 +1,6 @@
 import { MemoriesArchive, type MemoriesPet } from "@/components/memories-archive";
 import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
-import { loadPetHome } from "@/lib/pet-first-archive-data";
+import { loadMemoriesPets } from "@/lib/pet-first-archive-data";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
@@ -44,10 +44,10 @@ export default async function MemoriesPage({
     return <MemoriesArchive access="unavailable" pets={[]} selectedPetId={null} view={view} month={month} category={category} branch={branch} />;
   }
 
-  const home = await loadPetHome(supabase, user.id);
-  if (!home) return <MemoriesArchive access="unavailable" pets={[]} selectedPetId={null} view={view} month={month} category={category} branch={branch} />;
+  const choices = await loadMemoriesPets(supabase, user.id);
+  if (!choices) return <MemoriesArchive access="unavailable" pets={[]} selectedPetId={null} view={view} month={month} category={category} branch={branch} />;
 
-  const pets: MemoriesPet[] = home.pets.map((pet) => ({
+  const pets: MemoriesPet[] = choices.map((pet) => ({
     petId: pet.petId,
     petName: pet.petName,
     lifeStatus: pet.lifeStatus,
@@ -59,5 +59,5 @@ export default async function MemoriesPage({
     ?? (branch === "memorial"
       ? pets.find((pet) => pet.lifeStatus === "memorial") ?? null
       : pets[0] ?? null);
-  return <MemoriesArchive access="owner" pets={pets} selectedPetId={selected?.petId ?? null} view={view} month={month} category={category} branch={branch} />;
+  return <MemoriesArchive access="owner" viewerKey={user.id} pets={pets} selectedPetId={selected?.petId ?? null} view={view} month={month} category={category} branch={branch} />;
 }

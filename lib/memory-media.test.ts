@@ -10,6 +10,9 @@ import {
   thumbnailPathsFor,
   toDisplayAssets,
   type SignableAsset,
+  assetsForScope,
+  parseMemoryScope,
+  summarizeMemoryMedia,
 } from "./memory-media.ts";
 
 const photo = (id: string, path: string, type = "image/jpeg"): SignableAsset => ({
@@ -83,4 +86,33 @@ test("display assets keep the original URL, add a thumbnail when present, and re
   ]);
   assert.deepEqual(result.missingThumbnails, [{ bucket: "life-archive-photos", path: "u/p/b.jpg" }]);
   assert.equal(JSON.stringify(result.assets).includes("u/p/"), false, "storage paths never reach the client");
+});
+
+test("memory scopes default to the full archive and only accept known values", () => {
+  assert.equal(parseMemoryScope(null), "all");
+  assert.equal(parseMemoryScope("summary"), "summary");
+  assert.equal(parseMemoryScope("photo"), "photo");
+  assert.equal(parseMemoryScope("video"), "video");
+  assert.equal(parseMemoryScope("meta"), "meta");
+  assert.equal(parseMemoryScope("../all"), "all");
+});
+
+test("a folder scope keeps only its own kind of media", () => {
+  const assets = [photo("a", "u/a.jpg"), photo("v", "u/v.mp4", "video/mp4"), photo("t", "u/t.txt", "text/plain")];
+  assert.deepEqual(assetsForScope(assets, "photo").map((asset) => asset.asset_id), ["a"]);
+  assert.deepEqual(assetsForScope(assets, "video").map((asset) => asset.asset_id), ["v"]);
+  assert.equal(assetsForScope(assets, "all").length, 3);
+});
+
+test("the folder summary counts each file and picks the newest photo as cover", () => {
+  const items = [
+    { assets: [] },
+    { assets: [photo("v1", "u/v1.mp4", "video/mp4")] },
+    { assets: [photo("p1", "u/p1.jpg"), photo("p2", "u/p2.png", "image/png")] },
+    { assets: [photo("p3", "u/p3.jpg")] },
+  ];
+  const { summary, cover } = summarizeMemoryMedia(items);
+  assert.deepEqual(summary, { photoCount: 3, videoCount: 1 });
+  assert.equal(cover?.asset_id, "p1");
+  assert.equal(summarizeMemoryMedia([]).cover, null);
 });

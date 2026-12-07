@@ -5,6 +5,7 @@ import sharp from "sharp";
 import {
   THUMBNAIL_SHORT_EDGE,
   signStorageRefs,
+  storageKey,
   thumbnailPathFor,
   type BucketBatchSigner,
   type StorageRef,
@@ -49,8 +50,59 @@ export function supabaseBucketSigner(client: MediaStorageClient): BucketBatchSig
   };
 }
 
-export function signMediaRefs(client: MediaStorageClient, refs: readonly StorageRef[]) {
-  return signStorageRefs(refs, supabaseBucketSigner(client));
+/**
+ * Reuse of signed links, per signed-in owner. A signed link is a new URL every time it is
+ * created, so re-signing on each visit defeats the browser cache and downloads the same
+ * photo again. A link is reused only for the same owner and object, and only while at
+ * least REUSE_MIN_REMAINING_MS of its validity is left. Only successful signings made
+ * with the owner's own client are stored; missing objects are never cached.
+ */
+const REUSE_MIN_REMAINING_MS = 15 * 60 * 1000;
+const SIGNED_CACHE_LIMIT = 20000;
+const signedCache = new Map<string, { url: string; expiresAt: number }>();
+
+function cacheKey(ownerId: string, bucket: string, path: string) {
+  return `${ownerId}\n${bucket}\n${path}`;
+}
+
+function rememberSigned(key: string, url: string, expiresAt: number) {
+  signedCache.delete(key);
+  signedCache.set(key, { url, expiresAt });
+  while (signedCache.size > SIGNED_CACHE_LIMIT) {
+    const oldest = signedCache.keys().next().value;
+    if (oldest === undefined) break;
+    signedCache.delete(oldest);
+  }
+}
+
+/** Removes reusable links for objects that were just deleted, so they are not handed out again. */
+export function forgetSignedMedia(ownerId: string, bucket: string, paths: readonly string[]) {
+  for (const path of paths) signedCache.delete(cacheKey(ownerId, bucket, path));
+}
+
+/**
+ * Signs refs for display. With `ownerId`, still-fresh links signed earlier for that same
+ * owner are reused and the rest are signed in one batch per bucket.
+ */
+export async function signMediaRefs(client: MediaStorageClient, refs: readonly StorageRef[], ownerId?: string) {
+  if (!ownerId) return signStorageRefs(refs, supabaseBucketSigner(client));
+  const now = Date.now();
+  const reused = new Map<string, string>();
+  const toSign: StorageRef[] = [];
+  for (const ref of refs) {
+    const hit = signedCache.get(cacheKey(ownerId, ref.bucket, ref.path));
+    if (hit && hit.expiresAt - now > REUSE_MIN_REMAINING_MS) reused.set(storageKey(ref.bucket, ref.path), hit.url);
+    else toSign.push(ref);
+  }
+  const signedAt = Date.now();
+  const fresh = toSign.length ? await signStorageRefs(toSign, supabaseBucketSigner(client)) : new Map<string, string | null>();
+  const expiresAt = signedAt + MEDIA_SIGNED_URL_TTL_SECONDS * 1000;
+  for (const ref of toSign) {
+    const url = fresh.get(storageKey(ref.bucket, ref.path));
+    if (url) rememberSigned(cacheKey(ownerId, ref.bucket, ref.path), url, expiresAt);
+  }
+  for (const [key, url] of reused) fresh.set(key, url);
+  return fresh;
 }
 
 /** Resizes an image to a small WebP display copy. EXIF orientation is applied; the original file is not changed. */

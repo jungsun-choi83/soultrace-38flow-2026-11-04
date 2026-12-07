@@ -44,7 +44,10 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  if (request.method === "GET") {
+  // Saved Polaroid images set their own private, cookie-bound cache rule (see that route).
+  // Session handling above still runs for them unchanged.
+  const ownCacheRule = request.nextUrl.pathname === "/api/account-result/seasonal-polaroid";
+  if (request.method === "GET" && !ownCacheRule) {
     res.headers.set(
       "Cache-Control",
       "private, no-store, no-cache, must-revalidate, max-age=0",

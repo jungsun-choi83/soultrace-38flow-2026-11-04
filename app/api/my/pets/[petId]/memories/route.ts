@@ -5,8 +5,16 @@ import {
   parseMemoryPatch,
   readOptionalMemoryRows,
 } from "@/lib/memory-library";
-import { displayRefsFor, thumbnailPathsFor, toDisplayAssets, type SignableAsset } from "@/lib/memory-media";
-import { backfillThumbnails, signMediaRefs } from "@/lib/memory-media-server";
+import {
+  assetsForScope,
+  displayRefsFor,
+  parseMemoryScope,
+  summarizeMemoryMedia,
+  thumbnailPathsFor,
+  toDisplayAssets,
+  type SignableAsset,
+} from "@/lib/memory-media";
+import { backfillThumbnails, forgetSignedMedia, signMediaRefs } from "@/lib/memory-media-server";
 import { after } from "next/server";
 import { privateJson, requireOwnedPet } from "@/lib/pet-first-archive-server";
 import { persistedPolaroidOccasionId } from "@/lib/seasonal-polaroid-occasion";
@@ -44,50 +52,39 @@ function logSigningFailures(failedCount: number) {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ petId: string }> },
 ) {
   const { petId } = await params;
   const access = await requireOwnedPet(petId);
   if (!access.ok) return access.response;
 
-  const full = skipPetTimelineQuery()
-    ? { data: [] as EntryRow[], error: null }
-    : await access.supabase
-      .from("pet_timeline_entries")
-      .select(ENTRY_SELECT_FULL)
-      .eq("owner_user_id", access.user.id)
-      .eq("pet_id", access.pet.pet_id)
-      .order("created_at", { ascending: false });
-  const entriesResult = !full.error || full.error.code !== "42703"
-    ? full
-    : await access.supabase
-      .from("pet_timeline_entries")
-      .select(ENTRY_SELECT_BASE)
-      .eq("owner_user_id", access.user.id)
-      .eq("pet_id", access.pet.pet_id)
-      .order("created_at", { ascending: false });
-  rememberMissingTimeline(entriesResult.error?.code);
-  if (entriesResult.error && !isMissingRelationError(entriesResult.error.code)) {
-    console.error("[pet-first] timeline failed", { code: entriesResult.error.code });
-    return privateJson({ error: "unavailable" }, 503);
-  }
+  const scope = parseMemoryScope(new URL(request.url).searchParams.get("scope"));
+  // The Polaroid and Letter folders do not show the timeline, so it is not read for them.
+  const readTimeline = scope !== "meta";
+  const noRows = { data: [] as never[], error: null };
+  const readEntries = (select: string) => access.supabase
+    .from("pet_timeline_entries")
+    .select(select)
+    .eq("owner_user_id", access.user.id)
+    .eq("pet_id", access.pet.pet_id)
+    .order("created_at", { ascending: false });
 
-  const entryRows = (entriesResult.data ?? []) as EntryRow[];
-  const [legacyPhotos, legacyVideos, legacyTexts, savedLetters, polaroidsRead] = await Promise.all([
-    access.supabase
+  const [full, legacyPhotos, legacyVideos, legacyTexts, savedLetters, polaroidsRead] = await Promise.all([
+    !readTimeline || skipPetTimelineQuery() ? Promise.resolve(noRows) : readEntries(ENTRY_SELECT_FULL),
+    !readTimeline ? Promise.resolve(noRows) : access.supabase
       .from("life_archive_photo_moments")
       .select("moment_id, caption, memory_date, created_at, life_archive_photos(photo_id, storage_path, photo_order, content_type)")
       .eq("owner_user_id", access.user.id)
       .eq("pet_id", access.pet.pet_id)
       .order("created_at", { ascending: false }),
-    access.supabase
+    !readTimeline ? Promise.resolve(noRows) : access.supabase
       .from("life_archive_videos")
       .select("video_id, storage_path, caption, memory_date, created_at, content_type")
       .eq("owner_user_id", access.user.id)
       .eq("pet_id", access.pet.pet_id)
       .order("created_at", { ascending: false }),
-    access.supabase
+    !readTimeline ? Promise.resolve(noRows) : access.supabase
       .from("life_archive_memories")
       .select("memory_id, title, story, memory_date, created_at")
       .eq("owner_user_id", access.user.id)
@@ -106,6 +103,15 @@ export async function GET(
       .eq("pet_id", access.pet.pet_id)
       .order("created_at", { ascending: false })),
   ]);
+  const entriesResult = !full.error || full.error.code !== "42703"
+    ? full
+    : await readEntries(ENTRY_SELECT_BASE);
+  rememberMissingTimeline(entriesResult.error?.code);
+  if (entriesResult.error && !isMissingRelationError(entriesResult.error.code)) {
+    console.error("[pet-first] timeline failed", { code: entriesResult.error.code });
+    return privateJson({ error: "unavailable" }, 503);
+  }
+  const entryRows = (entriesResult.error ? [] : entriesResult.data ?? []) as unknown as EntryRow[];
 
   const polaroidSchemaMissing = polaroidsRead.errorCode === "42703"
     || polaroidsRead.errorCode === "PGRST204"
@@ -122,38 +128,12 @@ export async function GET(
     return privateJson({ error: "unavailable" }, 503);
   }
 
-  // Every asset in this archive, signed in one batch per bucket instead of one request per object.
-  const entryAssets = entryRows.map((entry) => [...(entry.pet_timeline_assets ?? [])].sort((a, b) => a.asset_order - b.asset_order));
-  const momentAssets: SignableAsset[][] = (legacyPhotos.data ?? []).map((moment) => [...(moment.life_archive_photos ?? [])]
-    .sort((a, b) => a.photo_order - b.photo_order)
-    .map((photo) => ({
-      asset_id: photo.photo_id,
-      storage_bucket: "life-archive-photos",
-      storage_path: photo.storage_path,
-      content_type: photo.content_type,
-      asset_order: photo.photo_order,
-    })));
-  const videoAssets: SignableAsset[][] = (legacyVideos.data ?? []).map((video) => [{
-    asset_id: video.video_id,
-    storage_bucket: "life-archive-videos",
-    storage_path: video.storage_path,
-    content_type: video.content_type,
-    asset_order: 0,
-  }]);
-  const signedUrls = await signMediaRefs(
-    access.supabase,
-    displayRefsFor([...entryAssets, ...momentAssets, ...videoAssets].flat()),
-  );
-  let failedAssetSigningCount = 0;
-  const missingThumbnails: Parameters<typeof backfillThumbnails>[1][number][] = [];
-  const display = (assets: SignableAsset[]) => {
-    const signed = toDisplayAssets(assets, signedUrls);
-    failedAssetSigningCount += signed.failedCount;
-    missingThumbnails.push(...signed.missingThumbnails);
-    return signed.assets;
-  };
+  type MomentRow = { moment_id: string; caption: string | null; memory_date: string | null; created_at: string; life_archive_photos: { photo_id: string; storage_path: string; photo_order: number; content_type: string }[] | null };
+  type VideoRow = { video_id: string; storage_path: string; caption: string | null; memory_date: string | null; created_at: string; content_type: string };
+  type TextRow = { memory_id: string; title: string | null; story: string | null; memory_date: string | null; created_at: string };
 
-  const entries = entryRows.map((entry, index) => ({
+  // Every memory with its private media, newest first, before anything is signed.
+  const rawEntries = entryRows.map((entry) => ({
     entryId: entry.entry_id,
     kind: entry.kind,
     title: entry.title,
@@ -164,12 +144,10 @@ export async function GET(
     createdAt: entry.created_at,
     origin: "pet_first" as const,
     deletable: true,
-    assets: display(entryAssets[index]),
+    assets: [...(entry.pet_timeline_assets ?? [])].sort((a, b) => a.asset_order - b.asset_order) as SignableAsset[],
   }));
-
-  const legacy = [];
-  for (const [index, moment] of (legacyPhotos.data ?? []).entries()) {
-    legacy.push({
+  const rawLegacy = [
+    ...((legacyPhotos.data ?? []) as MomentRow[]).map((moment) => ({
       entryId: moment.moment_id,
       kind: "photo" as const,
       title: moment.caption,
@@ -180,11 +158,17 @@ export async function GET(
       createdAt: moment.created_at,
       origin: "legacy" as const,
       deletable: false,
-      assets: display(momentAssets[index]),
-    });
-  }
-  for (const [index, video] of (legacyVideos.data ?? []).entries()) {
-    legacy.push({
+      assets: [...(moment.life_archive_photos ?? [])]
+        .sort((a, b) => a.photo_order - b.photo_order)
+        .map((photo): SignableAsset => ({
+          asset_id: photo.photo_id,
+          storage_bucket: "life-archive-photos",
+          storage_path: photo.storage_path,
+          content_type: photo.content_type,
+          asset_order: photo.photo_order,
+        })),
+    })),
+    ...((legacyVideos.data ?? []) as VideoRow[]).map((video) => ({
       entryId: video.video_id,
       kind: "video" as const,
       title: video.caption,
@@ -195,11 +179,15 @@ export async function GET(
       createdAt: video.created_at,
       origin: "legacy" as const,
       deletable: false,
-      assets: display(videoAssets[index]),
-    });
-  }
-  for (const memory of legacyTexts.data ?? []) {
-    legacy.push({
+      assets: [{
+        asset_id: video.video_id,
+        storage_bucket: "life-archive-videos",
+        storage_path: video.storage_path,
+        content_type: video.content_type,
+        asset_order: 0,
+      }] as SignableAsset[],
+    })),
+    ...((legacyTexts.data ?? []) as TextRow[]).map((memory) => ({
       entryId: memory.memory_id,
       kind: "text" as const,
       title: memory.title,
@@ -210,15 +198,41 @@ export async function GET(
       createdAt: memory.created_at,
       origin: "legacy" as const,
       deletable: false,
-      assets: [],
-    });
-  }
+      assets: [] as SignableAsset[],
+    })),
+  ];
+  const rawTimeline = [...rawEntries, ...rawLegacy].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  // The folder index needs counts and one cover; a folder needs only its own kind of media.
+  const folderSummary = scope === "summary" ? summarizeMemoryMedia(rawTimeline) : null;
+  const shownTimeline = scope === "summary" || scope === "meta"
+    ? []
+    : rawTimeline
+      .map((item) => ({ ...item, assets: assetsForScope(item.assets, scope) }))
+      .filter((item) => scope === "all" || item.assets.length > 0);
+  const toSign = [...shownTimeline.flatMap((item) => item.assets), ...(folderSummary?.cover ? [folderSummary.cover] : [])];
+
+  // Only the media this screen shows, signed in one batch per bucket (reusing this owner's fresh links).
+  const signedUrls = toSign.length
+    ? await signMediaRefs(access.supabase, displayRefsFor(toSign), access.user.id)
+    : new Map<string, string | null>();
+  let failedAssetSigningCount = 0;
+  const missingThumbnails: Parameters<typeof backfillThumbnails>[1][number][] = [];
+  const display = (assets: SignableAsset[]) => {
+    const signed = toDisplayAssets(assets, signedUrls);
+    failedAssetSigningCount += signed.failedCount;
+    missingThumbnails.push(...signed.missingThumbnails);
+    return signed.assets;
+  };
+  const timeline = shownTimeline.map((item) => ({ ...item, assets: display(item.assets) }));
+  const summary = folderSummary
+    ? { ...folderSummary.summary, cover: folderSummary.cover ? display([folderSummary.cover])[0] ?? null : null }
+    : undefined;
   logSigningFailures(failedAssetSigningCount);
   if (missingThumbnails.length) {
     // Older uploads get their small display copy after this response, a few at a time.
     after(() => backfillThumbnails(access.supabase, missingThumbnails));
   }
-  const timeline = [...entries, ...legacy].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const letters = savedLetters.rows.map((letter) => ({
     submissionId: letter.submission_id,
     letterId: letter.letter_id,
@@ -236,6 +250,7 @@ export async function GET(
     createdAt: result.created_at,
     imageUrl: `/api/account-result/seasonal-polaroid?resultId=${encodeURIComponent(result.result_id)}`,
   }));
+  if (summary) return privateJson({ timeline, letters, polaroids, summary }, 200);
   return privateJson({ timeline, letters, polaroids }, 200);
 }
 
@@ -369,5 +384,7 @@ export async function DELETE(
   // Display thumbnails sit beside their originals and are removed with them.
   if (photoPaths.length) await access.supabase.storage.from("life-archive-photos").remove([...photoPaths, ...thumbnailPathsFor(photoPaths)]);
   if (videoPaths.length) await access.supabase.storage.from("life-archive-videos").remove(videoPaths);
+  forgetSignedMedia(access.user.id, "life-archive-photos", [...photoPaths, ...thumbnailPathsFor(photoPaths)]);
+  forgetSignedMedia(access.user.id, "life-archive-videos", videoPaths);
   return privateJson({ status: "deleted" }, 200);
 }
