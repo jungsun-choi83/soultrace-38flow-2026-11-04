@@ -316,6 +316,19 @@ textarea.st-field {
   font-weight: 700;
 }
 
+/* A tapped tab shows as selected at once, while its screen is on the way. */
+.st-tab:has([data-link-pending]) {
+  color: #f6ebe3;
+  background: #55603a;
+  font-weight: 700;
+}
+
+.st-tabbar:has([data-link-pending]) .st-tab[aria-current="page"]:not(:has([data-link-pending])) {
+  color: #1e4d3a;
+  background: transparent;
+  font-weight: 400;
+}
+
 @media (max-width: 360px) {
   .st-tab {
     font-size: 0.6875rem;

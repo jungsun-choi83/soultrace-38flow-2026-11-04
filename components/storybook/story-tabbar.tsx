@@ -2,6 +2,8 @@ import type { LifeStatus } from "@/lib/pet-first-archive";
 import { type StoryTab } from "@/lib/story-tabs";
 import Link from "next/link";
 
+import { TabPendingMark } from "./tab-pending-mark";
+
 export type { StoryTab };
 
 const TABS: StoryTab[] = ["home", "memories", "create", "pet"];
@@ -20,9 +22,10 @@ export function StoryTabbar({
     <nav aria-label="SoulTrace" className="st-tabbar">
       <div className="mx-auto grid max-w-xl grid-cols-4 gap-0.5 px-1 py-1">
         {TABS.map((tab) => (
-          <Link key={tab} href={hrefs[tab]} aria-current={current === tab ? "page" : undefined} className="st-tab relative z-[1]">
+          <Link key={tab} href={hrefs[tab]} prefetch={false} aria-current={current === tab ? "page" : undefined} className="st-tab relative z-[1]">
             <TabIcon tab={tab} />
             <span>{labels[tab]}</span>
+            <TabPendingMark />
           </Link>
         ))}
       </div>
@@ -30,7 +33,7 @@ export function StoryTabbar({
   );
 }
 
-export function TabIcon({ tab }: { tab: StoryTab }) {
+function TabIcon({ tab }: { tab: StoryTab }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       {tab === "home" ? (
