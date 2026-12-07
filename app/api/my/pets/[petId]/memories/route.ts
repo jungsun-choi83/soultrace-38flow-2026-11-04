@@ -8,13 +8,17 @@ import {
 import {
   assetsForScope,
   displayRefsFor,
+  missingDerivedItems,
   parseMemoryScope,
+  wantsLargeDisplay,
   summarizeMemoryMedia,
-  thumbnailPathsFor,
+  derivedPathsFor,
+  posterPathFor,
   toDisplayAssets,
   type SignableAsset,
+  type StorageRef,
 } from "@/lib/memory-media";
-import { backfillThumbnails, forgetSignedMedia, signMediaRefs } from "@/lib/memory-media-server";
+import { backfillDerived, forgetSignedMedia, signMediaRefs } from "@/lib/memory-media-server";
 import { after } from "next/server";
 import { privateJson, requireOwnedPet } from "@/lib/pet-first-archive-server";
 import { persistedPolaroidOccasionId } from "@/lib/seasonal-polaroid-occasion";
@@ -59,7 +63,10 @@ export async function GET(
   const access = await requireOwnedPet(petId);
   if (!access.ok) return access.response;
 
-  const scope = parseMemoryScope(new URL(request.url).searchParams.get("scope"));
+  const searchParams = new URL(request.url).searchParams;
+  const scope = parseMemoryScope(searchParams.get("scope"));
+  // Screens that show photos wide ask for large display copies instead of the originals.
+  const displayOptions = { large: wantsLargeDisplay(searchParams.get("display")) };
   // The Polaroid and Letter folders do not show the timeline, so it is not read for them.
   const readTimeline = scope !== "meta";
   const noRows = { data: [] as never[], error: null };
@@ -214,24 +221,30 @@ export async function GET(
 
   // Only the media this screen shows, signed in one batch per bucket (reusing this owner's fresh links).
   const signedUrls = toSign.length
-    ? await signMediaRefs(access.supabase, displayRefsFor(toSign), access.user.id)
+    ? await signMediaRefs(access.supabase, displayRefsFor(toSign, displayOptions), access.user.id)
     : new Map<string, string | null>();
   let failedAssetSigningCount = 0;
-  const missingThumbnails: Parameters<typeof backfillThumbnails>[1][number][] = [];
+  const missingThumbnails: StorageRef[] = [];
+  const missingDisplays: StorageRef[] = [];
   const display = (assets: SignableAsset[]) => {
-    const signed = toDisplayAssets(assets, signedUrls);
+    const signed = toDisplayAssets(assets, signedUrls, displayOptions);
     failedAssetSigningCount += signed.failedCount;
     missingThumbnails.push(...signed.missingThumbnails);
+    missingDisplays.push(...signed.missingDisplays);
     return signed.assets;
   };
   const timeline = shownTimeline.map((item) => ({ ...item, assets: display(item.assets) }));
   const summary = folderSummary
-    ? { ...folderSummary.summary, cover: folderSummary.cover ? display([folderSummary.cover])[0] ?? null : null }
+    ? {
+      ...folderSummary.summary,
+      memoryCount: rawTimeline.length,
+      cover: folderSummary.cover ? display([folderSummary.cover])[0] ?? null : null,
+    }
     : undefined;
   logSigningFailures(failedAssetSigningCount);
-  if (missingThumbnails.length) {
-    // Older uploads get their small display copy after this response, a few at a time.
-    after(() => backfillThumbnails(access.supabase, missingThumbnails));
+  if (missingThumbnails.length || missingDisplays.length) {
+    // Older uploads get their smaller copies after this response, a few at a time.
+    after(() => backfillDerived(access.supabase, missingDerivedItems({ thumb: missingThumbnails, display: missingDisplays })));
   }
   const letters = savedLetters.rows.map((letter) => ({
     submissionId: letter.submission_id,
@@ -381,10 +394,13 @@ export async function DELETE(
   if (!deleted?.length) return privateJson({ error: "not_found" }, 404);
   const photoPaths = (assets ?? []).filter((asset) => asset.storage_bucket === "life-archive-photos").map((asset) => asset.storage_path);
   const videoPaths = (assets ?? []).filter((asset) => asset.storage_bucket === "life-archive-videos").map((asset) => asset.storage_path);
-  // Display thumbnails sit beside their originals and are removed with them.
-  if (photoPaths.length) await access.supabase.storage.from("life-archive-photos").remove([...photoPaths, ...thumbnailPathsFor(photoPaths)]);
+  // Smaller display copies sit beside their originals and are removed with them.
+  if (photoPaths.length) await access.supabase.storage.from("life-archive-photos").remove([...photoPaths, ...derivedPathsFor(photoPaths)]);
   if (videoPaths.length) await access.supabase.storage.from("life-archive-videos").remove(videoPaths);
-  forgetSignedMedia(access.user.id, "life-archive-photos", [...photoPaths, ...thumbnailPathsFor(photoPaths)]);
+  // Video still frames live in the photo bucket and go with their video.
+  if (videoPaths.length) await access.supabase.storage.from("life-archive-photos").remove(videoPaths.map(posterPathFor));
+  forgetSignedMedia(access.user.id, "life-archive-photos", [...photoPaths, ...derivedPathsFor(photoPaths)]);
   forgetSignedMedia(access.user.id, "life-archive-videos", videoPaths);
+  forgetSignedMedia(access.user.id, "life-archive-photos", videoPaths.map(posterPathFor));
   return privateJson({ status: "deleted" }, 200);
 }

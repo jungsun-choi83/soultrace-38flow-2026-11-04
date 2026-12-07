@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { thumbnailPathsFor } from "@/lib/memory-media";
+import { derivedPathsFor } from "@/lib/memory-media";
 
 import { ACTIVE_SUBMISSION_COOKIE } from "@/lib/life-archive-session";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
@@ -93,7 +93,7 @@ export async function DELETE(request: NextRequest) {
   const { data: photos } = await context.supabase.from("life_archive_photos").select("storage_path").eq("moment_id", momentId).eq("owner_user_id", context.user.id);
   if (photos?.length) {
     const paths = photos.map((photo) => photo.storage_path);
-    await context.supabase.storage.from("life-archive-photos").remove([...paths, ...thumbnailPathsFor(paths)]);
+    await context.supabase.storage.from("life-archive-photos").remove([...paths, ...derivedPathsFor(paths)]);
   }
   await context.supabase.from("life_archive_photo_moments").delete().eq("moment_id", momentId).eq("owner_user_id", context.user.id);
   return NextResponse.json({ status: "deleted" });

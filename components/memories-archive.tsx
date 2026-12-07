@@ -21,6 +21,7 @@ import { seoulToday, type LifeStatus } from "@/lib/pet-first-archive";
 import { POSE_ART } from "@/lib/pose-art";
 import { petFirstCopy } from "@/lib/storybook-copy";
 import { storyTabProps } from "@/lib/story-tabs";
+import { captureVideoPoster } from "@/lib/video-poster-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 
@@ -56,6 +57,8 @@ type MediaHit = {
   url: string;
   /** Small display copy for tiles and covers; the original `url` stays for the detail view. */
   thumbUrl?: string;
+  /** Still frame for a video tile, when one was saved with the video. */
+  posterUrl?: string;
   kind: "image" | "video";
 };
 
@@ -89,7 +92,7 @@ const SIGNED_LINK_REUSE_MS = 40 * 60 * 1000;
 const memoriesCache: {
   viewer: string | null;
   views: Map<string, MemoriesView>;
-  links: Map<string, { url: string; thumbUrl?: string; signedAt: number }>;
+  links: Map<string, { url: string; thumbUrl?: string; posterUrl?: string; signedAt: number }>;
 } = { viewer: null, views: new Map(), links: new Map() };
 
 function syncMemoriesCacheViewer(viewer: string | null) {
@@ -112,14 +115,14 @@ function forgetPetMemories(petId: string) {
 }
 
 /** Keeps an asset's earlier signed links while they are still fresh, so the browser reuses its cached copy. */
-function withStableLinks<T extends { assetId: string; url: string; thumbUrl?: string }>(asset: T): T {
+function withStableLinks<T extends { assetId: string; url: string; thumbUrl?: string; posterUrl?: string }>(asset: T): T {
   if (asset.url.startsWith("/")) return asset;
   const now = Date.now();
   const known = memoriesCache.links.get(asset.assetId);
-  if (known && now - known.signedAt < SIGNED_LINK_REUSE_MS && (known.thumbUrl || !asset.thumbUrl)) {
-    return { ...asset, url: known.url, thumbUrl: known.thumbUrl };
+  if (known && now - known.signedAt < SIGNED_LINK_REUSE_MS && (known.thumbUrl || !asset.thumbUrl) && (known.posterUrl || !asset.posterUrl)) {
+    return { ...asset, url: known.url, thumbUrl: known.thumbUrl, posterUrl: known.posterUrl };
   }
-  memoriesCache.links.set(asset.assetId, { url: asset.url, thumbUrl: asset.thumbUrl, signedAt: now });
+  memoriesCache.links.set(asset.assetId, { url: asset.url, thumbUrl: asset.thumbUrl, posterUrl: asset.posterUrl, signedAt: now });
   return asset;
 }
 
@@ -297,6 +300,7 @@ export function MemoriesArchive({
         assetId: asset.assetId,
         url: asset.url,
         thumbUrl: asset.thumbUrl,
+        posterUrl: asset.posterUrl,
         kind: asset.contentType.startsWith("video/") ? "video" as const : "image" as const,
       })));
   const visible = favoritesOnly ? media.filter((hit) => hit.item.favorite) : media;
@@ -354,6 +358,13 @@ export function MemoriesArchive({
       setSaving(false);
       setSaveError(true);
       return;
+    }
+    try {
+      // A still frame for the video's tile; the upload goes ahead without it if it cannot be made.
+      const poster = await captureVideoPoster(file);
+      if (poster) data.set("poster", poster, "poster.jpg");
+    } catch {
+      // No still frame; the tile falls back to the video itself.
     }
     const response = await fetch(`/api/my/pets/${pet.petId}/videos`, { method: "POST", body: data });
     setSaving(false);
@@ -520,7 +531,7 @@ export function MemoriesArchive({
         {selected && pet && (!folderView || category) ? (
           <section aria-label="기록 상세" className="mt-6 overflow-hidden">
             {selected.kind === "video" ? (
-              <video src={selected.url} controls playsInline preload="metadata" className="aspect-square w-full bg-[#1d1916] object-contain" />
+              <video src={selected.url} poster={selected.posterUrl} controls playsInline preload="metadata" className="aspect-square w-full bg-[#1d1916] object-contain" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={selected.url} alt={selected.item.title || pet.petName} className={selected.item.origin === "polaroid" ? "w-full bg-[#f6ebe3] object-contain" : "aspect-square w-full object-cover bg-[#dce8ef]"} />
@@ -1041,7 +1052,12 @@ function MediaThumb({ hit, alt }: { hit: MediaHit; alt: string }) {
   if (hit.kind === "video") {
     return (
       <>
-        <video src={hit.url} muted playsInline preload="metadata" className="aspect-square w-full object-cover" />
+        {hit.posterUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={hit.posterUrl} alt={alt} loading="lazy" decoding="async" className="aspect-square w-full object-cover" />
+        ) : (
+          <VideoTile url={hit.url} />
+        )}
         <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#10281f]/55 px-1.5 py-1 text-[10px] font-semibold text-[#f6ebe3]">동영상</span>
       </>
     );
@@ -1049,6 +1065,41 @@ function MediaThumb({ hit, alt }: { hit: MediaHit; alt: string }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={hit.thumbUrl ?? hit.url} alt={alt} loading="lazy" decoding="async" className={hit.item.origin === "polaroid" ? "aspect-square w-full bg-[#f6ebe3] object-contain" : "aspect-square w-full object-cover"} />
+  );
+}
+
+/**
+ * For a video saved without a still frame: the tile reads nothing until it is near the
+ * screen, then shows the video's first frame as before.
+ */
+function VideoTile({ url }: { url: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || near) return;
+    if (typeof IntersectionObserver === "undefined") {
+      const timer = window.setTimeout(() => setNear(true), 0);
+      return () => window.clearTimeout(timer);
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setNear(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "300px 0px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near]);
+  return (
+    <video
+      ref={ref}
+      src={near ? url : undefined}
+      muted
+      playsInline
+      preload={near ? "metadata" : "none"}
+      className="aspect-square w-full object-cover"
+    />
   );
 }
 

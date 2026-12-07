@@ -3,7 +3,11 @@ import "server-only";
 import sharp from "sharp";
 
 import {
+  DISPLAY_LONG_EDGE,
+  POSTER_BUCKET,
   THUMBNAIL_SHORT_EDGE,
+  displayPathFor,
+  posterPathFor,
   signStorageRefs,
   storageKey,
   thumbnailPathFor,
@@ -119,16 +123,61 @@ export async function renderThumbnail(source: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 
+/** Resizes an image to a large WebP display copy for full-width pet photos. The original file is not changed. */
+export async function renderDisplayCopy(source: Buffer): Promise<Buffer> {
+  return sharp(source, { failOn: "none" })
+    .rotate()
+    .resize({
+      width: DISPLAY_LONG_EDGE,
+      height: DISPLAY_LONG_EDGE,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .webp({ quality: 82 })
+    .toBuffer();
+}
+
+export type DerivedKind = "thumb" | "display";
+
+const DERIVED = {
+  thumb: { pathFor: thumbnailPathFor, render: renderThumbnail },
+  display: { pathFor: displayPathFor, render: renderDisplayCopy },
+} as const;
+
 /** Writes a thumbnail beside its original. An existing thumbnail is left as it is. */
 export async function storeThumbnail(client: MediaStorageClient, ref: StorageRef, source: Buffer): Promise<boolean> {
+  return storeDerived(client, ref, "thumb", source);
+}
+
+/** Writes a smaller copy of the given kind beside its original. An existing copy is left as it is. */
+export async function storeDerived(client: MediaStorageClient, ref: StorageRef, kind: DerivedKind, source: Buffer): Promise<boolean> {
   try {
-    const thumbnail = await renderThumbnail(source);
-    const { error } = await bucketApi(client, ref.bucket).upload(thumbnailPathFor(ref.path), thumbnail, {
+    const copy = await DERIVED[kind].render(source);
+    const { error } = await bucketApi(client, ref.bucket).upload(DERIVED[kind].pathFor(ref.path), copy, {
       contentType: "image/webp",
       upsert: false,
       cacheControl: "31536000",
     });
     // A duplicate means another request already wrote it.
+    return !error || /exist|duplicate/i.test(String((error as { message?: unknown }).message ?? ""));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Saves a video's still frame beside it (in the photo bucket, same owner folder). The frame
+ * comes from the uploader's browser, so it is decoded and re-encoded here: only a clean,
+ * small WebP is ever stored. An existing poster is left as it is.
+ */
+export async function storeVideoPoster(client: MediaStorageClient, videoPath: string, frame: Buffer): Promise<boolean> {
+  try {
+    const poster = await renderThumbnail(frame);
+    const { error } = await bucketApi(client, POSTER_BUCKET).upload(posterPathFor(videoPath), poster, {
+      contentType: "image/webp",
+      upsert: false,
+      cacheControl: "31536000",
+    });
     return !error || /exist|duplicate/i.test(String((error as { message?: unknown }).message ?? ""));
   } catch {
     return false;
@@ -141,22 +190,35 @@ const BACKFILL_CONCURRENCY = 3;
 
 /** Creates missing thumbnails for already uploaded originals. Bounded per call; failures are skipped quietly. */
 export async function backfillThumbnails(client: MediaStorageClient, missing: readonly StorageRef[]): Promise<number> {
-  const claimed: StorageRef[] = [];
-  for (const ref of missing) {
+  return backfillDerived(client, missing.map((ref) => ({ ref, kinds: ["thumb"] as DerivedKind[] })));
+}
+
+/**
+ * Creates missing smaller copies for already uploaded originals, reading each original once
+ * for all the kinds it lacks. Bounded per call; failures are skipped quietly.
+ */
+export async function backfillDerived(
+  client: MediaStorageClient,
+  missing: readonly { ref: StorageRef; kinds: readonly DerivedKind[] }[],
+): Promise<number> {
+  const claimed: { ref: StorageRef; kinds: readonly DerivedKind[] }[] = [];
+  for (const item of missing) {
     if (claimed.length >= BACKFILL_PER_REQUEST) break;
-    const key = `${ref.bucket}\n${ref.path}`;
-    if (backfillInFlight.has(key)) continue;
+    const key = `${item.ref.bucket}\n${item.ref.path}`;
+    if (!item.kinds.length || backfillInFlight.has(key)) continue;
     backfillInFlight.add(key);
-    claimed.push(ref);
+    claimed.push(item);
   }
   let created = 0;
   let next = 0;
   const worker = async () => {
     while (next < claimed.length) {
-      const ref = claimed[next++];
+      const { ref, kinds } = claimed[next++];
       try {
         const { data, error } = await bucketApi(client, ref.bucket).download(ref.path);
-        if (!error && data && await storeThumbnail(client, ref, Buffer.from(await data.arrayBuffer()))) created += 1;
+        if (error || !data) continue;
+        const source = Buffer.from(await data.arrayBuffer());
+        for (const kind of kinds) if (await storeDerived(client, ref, kind, source)) created += 1;
       } catch {
         // The original stays available; a later visit retries.
       } finally {

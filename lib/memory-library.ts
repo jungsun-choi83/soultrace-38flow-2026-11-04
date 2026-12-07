@@ -18,6 +18,10 @@ export type MemoryAsset = {
   url: string;
   /** Small display copy for tiles and covers, when one exists. */
   thumbUrl?: string;
+  /** Large display copy for photos shown wide, when requested and available. */
+  displayUrl?: string;
+  /** Still frame for a video, when one was saved with it. */
+  posterUrl?: string;
   contentType: string;
   order: number;
 };

@@ -7,7 +7,7 @@ import {
 import { parseOptionalPlace } from "@/lib/memory-library";
 import { parsePhotoBatchDates, persistDatedPhotoBatch } from "@/lib/photo-batch";
 import { privateJson, requireOwnedPet } from "@/lib/pet-first-archive-server";
-import { storeThumbnail } from "@/lib/memory-media-server";
+import { storeDerived } from "@/lib/memory-media-server";
 import { after } from "next/server";
 
 export async function POST(
@@ -126,10 +126,13 @@ export async function POST(
     return privateJson({ error: result.stage === "entry" ? "save_failed" : "upload_failed" }, 500);
   }
 
-  // Small display copies are made after the response, so the upload itself is not slowed down.
+  // Smaller display copies are made after the response, so the upload itself is not slowed down.
   after(async () => {
     for (const photo of storedPhotos) {
-      await storeThumbnail(access.supabase, { bucket: "life-archive-photos", path: photo.path }, Buffer.from(await photo.file.arrayBuffer()));
+      const ref = { bucket: "life-archive-photos", path: photo.path };
+      const source = Buffer.from(await photo.file.arrayBuffer());
+      await storeDerived(access.supabase, ref, "thumb", source);
+      await storeDerived(access.supabase, ref, "display", source);
     }
   });
   return privateJson({ entryId: result.entryIds[0], entryIds: result.entryIds }, 201);
