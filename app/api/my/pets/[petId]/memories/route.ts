@@ -4,8 +4,10 @@ import {
   memoryPatchRow,
   parseMemoryPatch,
   readOptionalMemoryRows,
-  signAvailableMemoryAssets,
 } from "@/lib/memory-library";
+import { displayRefsFor, thumbnailPathsFor, toDisplayAssets, type SignableAsset } from "@/lib/memory-media";
+import { backfillThumbnails, signMediaRefs } from "@/lib/memory-media-server";
+import { after } from "next/server";
 import { privateJson, requireOwnedPet } from "@/lib/pet-first-archive-server";
 import { persistedPolaroidOccasionId } from "@/lib/seasonal-polaroid-occasion";
 
@@ -15,13 +17,6 @@ type AssetRow = {
   storage_path: string;
   content_type: string;
   asset_order: number;
-};
-
-type SignedAsset = {
-  assetId: string;
-  url: string;
-  contentType: string;
-  order: number;
 };
 
 type EntryRow = {
@@ -41,22 +36,6 @@ const ENTRY_SELECT_FULL =
   "entry_id, kind, title, story, place, favorite, happened_on, created_at, origin, pet_timeline_assets(asset_id, storage_bucket, storage_path, content_type, asset_order)";
 const ENTRY_SELECT_BASE =
   "entry_id, kind, title, story, happened_on, created_at, origin, pet_timeline_assets(asset_id, storage_bucket, storage_path, content_type, asset_order)";
-
-async function signedAssets(
-  supabase: {
-    storage: {
-      from: (bucket: string) => {
-        createSignedUrl: (path: string, expiresIn: number) => Promise<{ data: { signedUrl: string } | null; error?: unknown }>;
-      };
-    };
-  },
-  assets: AssetRow[],
-): Promise<{ assets: SignedAsset[]; failedCount: number }> {
-  return signAvailableMemoryAssets(assets, async (asset) => {
-    const { data, error } = await supabase.storage.from(asset.storage_bucket).createSignedUrl(asset.storage_path, 3600);
-    return { url: data?.signedUrl ?? null, error };
-  });
-}
 
 function logSigningFailures(failedCount: number) {
   if (failedCount > 0) {
@@ -94,26 +73,7 @@ export async function GET(
     return privateJson({ error: "unavailable" }, 503);
   }
 
-  const entries = [];
-  let failedAssetSigningCount = 0;
-  for (const entry of (entriesResult.data ?? []) as EntryRow[]) {
-    const signed = await signedAssets(access.supabase, [...(entry.pet_timeline_assets ?? [])].sort((a, b) => a.asset_order - b.asset_order));
-    failedAssetSigningCount += signed.failedCount;
-    entries.push({
-      entryId: entry.entry_id,
-      kind: entry.kind,
-      title: entry.title,
-      story: entry.story,
-      place: entry.place ?? null,
-      favorite: Boolean(entry.favorite),
-      happenedOn: entry.happened_on,
-      createdAt: entry.created_at,
-      origin: "pet_first" as const,
-      deletable: true,
-      assets: signed.assets,
-    });
-  }
-
+  const entryRows = (entriesResult.data ?? []) as EntryRow[];
   const [legacyPhotos, legacyVideos, legacyTexts, savedLetters, polaroidsRead] = await Promise.all([
     access.supabase
       .from("life_archive_photo_moments")
@@ -158,22 +118,57 @@ export async function GET(
   }
   const legacyReadError = legacyPhotos.error ?? legacyVideos.error ?? legacyTexts.error;
   if (legacyReadError) {
-    logSigningFailures(failedAssetSigningCount);
     console.error("[pet-first] historical memory read failed", { code: legacyReadError.code });
     return privateJson({ error: "unavailable" }, 503);
   }
 
-  const legacy = [];
-  for (const moment of legacyPhotos.data ?? []) {
-    const photos = [...(moment.life_archive_photos ?? [])].sort((a, b) => a.photo_order - b.photo_order);
-    const signed = await signedAssets(access.supabase, photos.map((photo) => ({
+  // Every asset in this archive, signed in one batch per bucket instead of one request per object.
+  const entryAssets = entryRows.map((entry) => [...(entry.pet_timeline_assets ?? [])].sort((a, b) => a.asset_order - b.asset_order));
+  const momentAssets: SignableAsset[][] = (legacyPhotos.data ?? []).map((moment) => [...(moment.life_archive_photos ?? [])]
+    .sort((a, b) => a.photo_order - b.photo_order)
+    .map((photo) => ({
       asset_id: photo.photo_id,
       storage_bucket: "life-archive-photos",
       storage_path: photo.storage_path,
       content_type: photo.content_type,
       asset_order: photo.photo_order,
     })));
+  const videoAssets: SignableAsset[][] = (legacyVideos.data ?? []).map((video) => [{
+    asset_id: video.video_id,
+    storage_bucket: "life-archive-videos",
+    storage_path: video.storage_path,
+    content_type: video.content_type,
+    asset_order: 0,
+  }]);
+  const signedUrls = await signMediaRefs(
+    access.supabase,
+    displayRefsFor([...entryAssets, ...momentAssets, ...videoAssets].flat()),
+  );
+  let failedAssetSigningCount = 0;
+  const missingThumbnails: Parameters<typeof backfillThumbnails>[1][number][] = [];
+  const display = (assets: SignableAsset[]) => {
+    const signed = toDisplayAssets(assets, signedUrls);
     failedAssetSigningCount += signed.failedCount;
+    missingThumbnails.push(...signed.missingThumbnails);
+    return signed.assets;
+  };
+
+  const entries = entryRows.map((entry, index) => ({
+    entryId: entry.entry_id,
+    kind: entry.kind,
+    title: entry.title,
+    story: entry.story,
+    place: entry.place ?? null,
+    favorite: Boolean(entry.favorite),
+    happenedOn: entry.happened_on,
+    createdAt: entry.created_at,
+    origin: "pet_first" as const,
+    deletable: true,
+    assets: display(entryAssets[index]),
+  }));
+
+  const legacy = [];
+  for (const [index, moment] of (legacyPhotos.data ?? []).entries()) {
     legacy.push({
       entryId: moment.moment_id,
       kind: "photo" as const,
@@ -185,18 +180,10 @@ export async function GET(
       createdAt: moment.created_at,
       origin: "legacy" as const,
       deletable: false,
-      assets: signed.assets,
+      assets: display(momentAssets[index]),
     });
   }
-  for (const video of legacyVideos.data ?? []) {
-    const signed = await signedAssets(access.supabase, [{
-      asset_id: video.video_id,
-      storage_bucket: "life-archive-videos",
-      storage_path: video.storage_path,
-      content_type: video.content_type,
-      asset_order: 0,
-    }]);
-    failedAssetSigningCount += signed.failedCount;
+  for (const [index, video] of (legacyVideos.data ?? []).entries()) {
     legacy.push({
       entryId: video.video_id,
       kind: "video" as const,
@@ -208,7 +195,7 @@ export async function GET(
       createdAt: video.created_at,
       origin: "legacy" as const,
       deletable: false,
-      assets: signed.assets,
+      assets: display(videoAssets[index]),
     });
   }
   for (const memory of legacyTexts.data ?? []) {
@@ -227,6 +214,10 @@ export async function GET(
     });
   }
   logSigningFailures(failedAssetSigningCount);
+  if (missingThumbnails.length) {
+    // Older uploads get their small display copy after this response, a few at a time.
+    after(() => backfillThumbnails(access.supabase, missingThumbnails));
+  }
   const timeline = [...entries, ...legacy].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const letters = savedLetters.rows.map((letter) => ({
     submissionId: letter.submission_id,
@@ -375,7 +366,8 @@ export async function DELETE(
   if (!deleted?.length) return privateJson({ error: "not_found" }, 404);
   const photoPaths = (assets ?? []).filter((asset) => asset.storage_bucket === "life-archive-photos").map((asset) => asset.storage_path);
   const videoPaths = (assets ?? []).filter((asset) => asset.storage_bucket === "life-archive-videos").map((asset) => asset.storage_path);
-  if (photoPaths.length) await access.supabase.storage.from("life-archive-photos").remove(photoPaths);
+  // Display thumbnails sit beside their originals and are removed with them.
+  if (photoPaths.length) await access.supabase.storage.from("life-archive-photos").remove([...photoPaths, ...thumbnailPathsFor(photoPaths)]);
   if (videoPaths.length) await access.supabase.storage.from("life-archive-videos").remove(videoPaths);
   return privateJson({ status: "deleted" }, 200);
 }

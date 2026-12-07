@@ -654,7 +654,7 @@ function MonthlyCard({
               <div key={asset.assetId} className={`st-polaroid ${index % 2 ? "rotate-1" : "-rotate-1"}`}>
                 {/* Signed storage URLs expire and are outside the image optimizer allowlist. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={asset.url} alt={item.title || petName} className="aspect-square w-full rounded-md object-cover" />
+                <img src={asset.thumbUrl ?? asset.url} alt={item.title || petName} loading="lazy" decoding="async" className="aspect-square w-full rounded-md object-cover" />
               </div>
             ))}
           </div>
@@ -701,7 +701,7 @@ function AlbumEntry({
             <div key={asset.assetId} className="st-polaroid">
               {/* Signed storage URLs expire and are outside the image optimizer allowlist. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={asset.url} alt={item.title || petName} loading="lazy" className="aspect-square w-full rounded-md object-contain bg-[#dce8ef]" />
+              <img src={images.length > 1 ? asset.thumbUrl ?? asset.url : asset.url} alt={item.title || petName} loading="lazy" decoding="async" className="aspect-square w-full rounded-md object-contain bg-[#dce8ef]" />
             </div>
           ))}
         </div>

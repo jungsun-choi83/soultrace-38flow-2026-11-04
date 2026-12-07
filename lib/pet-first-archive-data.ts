@@ -3,6 +3,9 @@ import "server-only";
 import { GUEST_PREVIEW_PET_ID, isMissingRelationError, seoulToday, type LifeStatus } from "@/lib/pet-first-archive";
 import { takeRecentRowsPerPet } from "@/lib/home-memory-preview";
 import type { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
+import { canHaveThumbnail, storageKey, thumbnailPathFor, type StorageRef } from "@/lib/memory-media";
+import { backfillThumbnails, signMediaRefs } from "@/lib/memory-media-server";
+import { after } from "next/server";
 
 let timelineRelationMissing = false;
 
@@ -29,7 +32,10 @@ export type HomePet = {
   createdAt: string;
   entryDays: string[];
   letterCount: number;
+  /** Small display copy for avatars and cards (falls back to the original). */
   avatarUrl: string | null;
+  /** Full-resolution original, for full-bleed backgrounds. */
+  avatarFullUrl?: string | null;
 };
 
 export type HomeRecent = {
@@ -129,36 +135,21 @@ export async function loadPetHome(supabase: AuthClient, userId: string) {
   const entries = (entriesResultResolved.error ? [] : entriesResultResolved.data ?? []) as EntryRow[];
   const letters = lettersResult.data ?? [];
 
-  const pets: HomePet[] = await Promise.all((petsResult.data ?? []).map(async (pet) => {
-    const image = entries
-      .filter((entry) => entry.pet_id === pet.pet_id)
-      .flatMap((entry) => entry.pet_timeline_assets ?? [])
-      .filter((asset) => asset.content_type.startsWith("image/"))
-      .sort((a, b) => a.asset_order - b.asset_order)[0];
-    const signed = image
-      ? await supabase.storage.from(image.storage_bucket).createSignedUrl(image.storage_path, 3600)
-      : null;
-    return {
-      petId: pet.pet_id,
-      petName: pet.pet_name,
-      lifeStatus: ((pet as { life_status?: LifeStatus }).life_status ?? "unspecified") as LifeStatus,
-      species: (pet as { species?: string | null }).species ?? null,
-      birthday: (pet as { birthday?: string | null }).birthday ?? null,
-      createdAt: pet.created_at,
-      entryDays: entries
-        .filter((entry) => entry.pet_id === pet.pet_id)
-        .map((entry) => entry.happened_on ?? entry.created_at.slice(0, 10)),
-      letterCount: letters.filter((letter) => letter.pet_id === pet.pet_id).length,
-      avatarUrl: signed?.data?.signedUrl ?? null,
-    };
-  }));
-  const names = new Map(pets.map((pet) => [pet.petId, pet.petName]));
-
+  type AssetRow = NonNullable<EntryRow["pet_timeline_assets"]>[number];
+  const firstImage = (assets: AssetRow[]) => [...assets]
+    .sort((a, b) => a.asset_order - b.asset_order)
+    .find((asset) => asset.content_type.startsWith("image/"));
+  const petRows = petsResult.data ?? [];
+  const avatarImages = petRows.map((pet) => entries
+    .filter((entry) => entry.pet_id === pet.pet_id)
+    .flatMap((entry) => entry.pet_timeline_assets ?? [])
+    .filter((asset) => asset.content_type.startsWith("image/"))
+    .sort((a, b) => a.asset_order - b.asset_order)[0]);
   const monthKey = seoulToday().slice(0, 7);
 
-  const coverIds = new Set(pets.flatMap((pet) => {
+  const coverIds = new Set(petRows.flatMap((pet) => {
     const shots = entries.filter((entry) =>
-      entry.pet_id === pet.petId &&
+      entry.pet_id === pet.pet_id &&
       entry.kind === "photo" &&
       (entry.happened_on ?? entry.created_at).slice(0, 7) === monthKey &&
       (entry.pet_timeline_assets ?? []).some((asset) => asset.content_type.startsWith("image/"))
@@ -173,26 +164,54 @@ export async function loadPetHome(supabase: AuthClient, userId: string) {
   ];
 
   const recentEntries = takeRecentRowsPerPet(prioritizedEntries, (entry) => entry.pet_id, 6);
-  const recent: HomeRecent[] = await Promise.all(recentEntries.map(async (entry) => {
-    const image = [...(entry.pet_timeline_assets ?? [])]
-      .sort((a, b) => a.asset_order - b.asset_order)
-      .find((asset) => asset.content_type.startsWith("image/"));
-    const signed = image
-      ? await supabase.storage.from(image.storage_bucket).createSignedUrl(image.storage_path, 3600)
-      : null;
-    return {
-      entryId: entry.entry_id,
-      petId: entry.pet_id,
-      petName: names.get(entry.pet_id) ?? "",
-      kind: entry.kind,
-      title: entry.title,
-      story: entry.story,
-      happenedOn: entry.happened_on,
-      createdAt: entry.created_at,
-      imageUrl: signed?.data?.signedUrl ?? null,
-      favorite: Boolean(entry.favorite),
-    };
+  const recentImages = recentEntries.map((entry) => firstImage(entry.pet_timeline_assets ?? []));
+
+  // Avatars and recent covers, signed in one batch per bucket (originals plus their display thumbnails).
+  const shown = [...avatarImages, ...recentImages].filter((asset): asset is AssetRow => Boolean(asset));
+  const signed = await signMediaRefs(supabase, shown.flatMap((asset) => canHaveThumbnail(asset.content_type, asset.storage_path)
+    ? [{ bucket: asset.storage_bucket, path: asset.storage_path }, { bucket: asset.storage_bucket, path: thumbnailPathFor(asset.storage_path) }]
+    : [{ bucket: asset.storage_bucket, path: asset.storage_path }]));
+  const missingThumbnails = new Map<string, StorageRef>();
+  const originalUrl = (asset: AssetRow | undefined) => asset ? signed.get(storageKey(asset.storage_bucket, asset.storage_path)) ?? null : null;
+  const displayUrl = (asset: AssetRow | undefined) => {
+    const original = originalUrl(asset);
+    if (!asset || !original || !canHaveThumbnail(asset.content_type, asset.storage_path)) return original;
+    const thumb = signed.get(storageKey(asset.storage_bucket, thumbnailPathFor(asset.storage_path))) ?? null;
+    if (!thumb) missingThumbnails.set(storageKey(asset.storage_bucket, asset.storage_path), { bucket: asset.storage_bucket, path: asset.storage_path });
+    return thumb ?? original;
+  };
+
+  const pets: HomePet[] = petRows.map((pet, index) => ({
+    petId: pet.pet_id,
+    petName: pet.pet_name,
+    lifeStatus: ((pet as { life_status?: LifeStatus }).life_status ?? "unspecified") as LifeStatus,
+    species: (pet as { species?: string | null }).species ?? null,
+    birthday: (pet as { birthday?: string | null }).birthday ?? null,
+    createdAt: pet.created_at,
+    entryDays: entries
+      .filter((entry) => entry.pet_id === pet.pet_id)
+      .map((entry) => entry.happened_on ?? entry.created_at.slice(0, 10)),
+    letterCount: letters.filter((letter) => letter.pet_id === pet.pet_id).length,
+    avatarUrl: displayUrl(avatarImages[index]),
+    avatarFullUrl: originalUrl(avatarImages[index]),
   }));
+  const names = new Map(pets.map((pet) => [pet.petId, pet.petName]));
+
+  const recent: HomeRecent[] = recentEntries.map((entry, index) => ({
+    entryId: entry.entry_id,
+    petId: entry.pet_id,
+    petName: names.get(entry.pet_id) ?? "",
+    kind: entry.kind,
+    title: entry.title,
+    story: entry.story,
+    happenedOn: entry.happened_on,
+    createdAt: entry.created_at,
+    imageUrl: displayUrl(recentImages[index]),
+    favorite: Boolean(entry.favorite),
+  }));
+  if (missingThumbnails.size) {
+    after(() => backfillThumbnails(supabase, [...missingThumbnails.values()]));
+  }
 
   if (polaroidResult.error && !isMissingRelationError(polaroidResult.error.code) && polaroidResult.error.code !== "42703" && polaroidResult.error.code !== "PGRST204") {
     console.error("[pet-first] optional Polaroid home read failed", { code: polaroidResult.error.code });

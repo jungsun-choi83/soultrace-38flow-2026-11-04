@@ -30,6 +30,8 @@ export type MemoriesPet = {
   lifeStatus: LifeStatus;
   species: string | null;
   avatarUrl: string | null;
+  /** Full-resolution original, for the full-bleed hero background. */
+  heroUrl?: string | null;
 };
 
 type JourneyLetter = {
@@ -52,6 +54,8 @@ type MediaHit = {
   item: MemoryLibraryItem;
   assetId: string;
   url: string;
+  /** Small display copy for tiles and covers; the original `url` stays for the detail view. */
+  thumbUrl?: string;
   kind: "image" | "video";
 };
 
@@ -174,6 +178,7 @@ export function MemoriesArchive({
         item,
         assetId: asset.assetId,
         url: asset.url,
+        thumbUrl: asset.thumbUrl,
         kind: asset.contentType.startsWith("video/") ? "video" as const : "image" as const,
       })));
   const visible = favoritesOnly ? media.filter((hit) => hit.item.favorite) : media;
@@ -447,7 +452,7 @@ function MemoriesHero({
   onSaveVideo: (event: FormEvent<HTMLFormElement>) => void;
   homeHref: string;
 }) {
-  const heroSrc = preview?.kind === "image" ? preview.url : pet?.avatarUrl || POSE_ART.shibaHome;
+  const heroSrc = preview?.kind === "image" ? preview.url : pet?.heroUrl || pet?.avatarUrl || POSE_ART.shibaHome;
 
   return (
     <main className="relative min-h-0 w-full flex-1 overflow-hidden">
@@ -628,7 +633,7 @@ function MemoryFolderLink({
         <span className="absolute inset-x-[11%] bottom-[11%] top-[40%] overflow-hidden bg-[#e7f0f4]">
           {cover ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={cover} alt="" className={contain ? "h-full w-full object-contain" : "h-full w-full object-cover object-center"} />
+            <img src={cover} alt="" decoding="async" className={contain ? "h-full w-full object-contain" : "h-full w-full object-cover object-center"} />
           ) : null}
         </span>
       </span>
@@ -679,7 +684,7 @@ function CategoryFolderGrid({
               href={memoriesCategoryHref(petId, category, branch)}
               title={labels[category]}
               detail={count === 0 ? copy.emptyFolder : copy.count(count)}
-              cover={cover?.url ?? null}
+              cover={cover ? cover.thumbUrl ?? cover.url : null}
               contain={category === "polaroid"}
             />
           </li>
@@ -909,7 +914,7 @@ function MediaThumb({ hit, alt }: { hit: MediaHit; alt: string }) {
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={hit.url} alt={alt} className={hit.item.origin === "polaroid" ? "aspect-square w-full bg-[#f6ebe3] object-contain" : "aspect-square w-full object-cover"} />
+    <img src={hit.thumbUrl ?? hit.url} alt={alt} loading="lazy" decoding="async" className={hit.item.origin === "polaroid" ? "aspect-square w-full bg-[#f6ebe3] object-contain" : "aspect-square w-full object-cover"} />
   );
 }
 

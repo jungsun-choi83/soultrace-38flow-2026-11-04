@@ -53,6 +53,7 @@ export default async function MemoriesPage({
     lifeStatus: pet.lifeStatus,
     species: pet.species,
     avatarUrl: pet.avatarUrl,
+    heroUrl: pet.avatarFullUrl ?? pet.avatarUrl,
   }));
   const selected = pets.find((pet) => pet.petId === requestedPetId)
     ?? (branch === "memorial"

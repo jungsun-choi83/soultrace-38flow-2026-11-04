@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  canHaveThumbnail,
+  displayRefsFor,
+  signStorageRefs,
+  storageKey,
+  thumbnailPathFor,
+  thumbnailPathsFor,
+  toDisplayAssets,
+  type SignableAsset,
+} from "./memory-media.ts";
+
+const photo = (id: string, path: string, type = "image/jpeg"): SignableAsset => ({
+  asset_id: id,
+  storage_bucket: "life-archive-photos",
+  storage_path: path,
+  content_type: type,
+  asset_order: 0,
+});
+
+test("thumbnails live beside the original, inside the same owner folder", () => {
+  const original = "owner-1/pet-1/pet-first/entry-1/asset-1.jpg";
+  assert.equal(thumbnailPathFor(original), `${original}.thumb.webp`);
+  assert.equal(thumbnailPathFor(original).split("/")[0], "owner-1");
+  assert.deepEqual(thumbnailPathsFor([original, `${original}.thumb.webp`]), [`${original}.thumb.webp`]);
+});
+
+test("only still images get a thumbnail; videos and thumbnails themselves do not", () => {
+  assert.equal(canHaveThumbnail("image/jpeg", "a/b.jpg"), true);
+  assert.equal(canHaveThumbnail("image/png", "a/b.png"), true);
+  assert.equal(canHaveThumbnail("video/mp4", "a/b.mp4"), false);
+  assert.equal(canHaveThumbnail("image/webp", "a/b.jpg.thumb.webp"), false);
+});
+
+test("signing makes one request per bucket chunk, not one per object", async () => {
+  const calls: { bucket: string; count: number }[] = [];
+  const refs = [
+    ...Array.from({ length: 1200 }, (_, index) => ({ bucket: "photos", path: `u/p/${index}.jpg` })),
+    { bucket: "videos", path: "u/p/clip.mp4" },
+    { bucket: "photos", path: "u/p/0.jpg" },
+  ];
+  const signed = await signStorageRefs(refs, async (bucket, paths) => {
+    calls.push({ bucket, count: paths.length });
+    return new Map(paths.map((path) => [path, `https://signed/${bucket}/${path}`]));
+  });
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls.filter((call) => call.bucket === "photos").map((call) => call.count).sort((a, b) => a - b), [200, 500, 500]);
+  assert.equal(signed.size, 1201);
+  assert.equal(signed.get(storageKey("videos", "u/p/clip.mp4")), "https://signed/videos/u/p/clip.mp4");
+});
+
+test("a failed bucket request leaves only that bucket unsigned", async () => {
+  const signed = await signStorageRefs(
+    [{ bucket: "photos", path: "a.jpg" }, { bucket: "videos", path: "b.mp4" }],
+    async (bucket, paths) => {
+      if (bucket === "videos") throw new Error("storage offline");
+      return new Map(paths.map((path) => [path, `https://signed/${path}`]));
+    },
+  );
+  assert.equal(signed.get(storageKey("photos", "a.jpg")), "https://signed/a.jpg");
+  assert.equal(signed.get(storageKey("videos", "b.mp4")), null);
+});
+
+test("display assets keep the original URL, add a thumbnail when present, and report missing ones", () => {
+  const assets = [photo("a", "u/p/a.jpg"), photo("b", "u/p/b.jpg"), photo("c", "u/p/c.jpg"), photo("v", "u/p/v.mp4", "video/mp4")];
+  assert.equal(displayRefsFor(assets).length, 7);
+  const signed = new Map<string, string | null>([
+    [storageKey("life-archive-photos", "u/p/a.jpg"), "https://signed/a"],
+    [storageKey("life-archive-photos", "u/p/a.jpg.thumb.webp"), "https://signed/a-thumb"],
+    [storageKey("life-archive-photos", "u/p/b.jpg"), "https://signed/b"],
+    [storageKey("life-archive-photos", "u/p/b.jpg.thumb.webp"), null],
+    [storageKey("life-archive-photos", "u/p/c.jpg"), null],
+    [storageKey("life-archive-photos", "u/p/v.mp4"), "https://signed/v"],
+  ]);
+  const result = toDisplayAssets(assets, signed);
+  assert.equal(result.failedCount, 1);
+  assert.deepEqual(result.assets.map((asset) => [asset.assetId, asset.url, asset.thumbUrl]), [
+    ["a", "https://signed/a", "https://signed/a-thumb"],
+    ["b", "https://signed/b", undefined],
+    ["v", "https://signed/v", undefined],
+  ]);
+  assert.deepEqual(result.missingThumbnails, [{ bucket: "life-archive-photos", path: "u/p/b.jpg" }]);
+  assert.equal(JSON.stringify(result.assets).includes("u/p/"), false, "storage paths never reach the client");
+});
