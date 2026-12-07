@@ -13,7 +13,7 @@ const RESULT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a
 const JOB_ID_PATTERN = /^[0-9a-f]{64}$/i;
 
 function genericError(status: number, error: string): Response {
-  return NextResponse.json({ error }, { status });
+  return NextResponse.json({ error }, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
 async function authenticatedUser() {
@@ -174,7 +174,10 @@ export async function GET(request: NextRequest): Promise<Response> {
     headers: {
       "Content-Type": "image/jpeg",
       "Content-Disposition": `inline; filename="soul-trace-polaroid.jpg"`,
-      "Cache-Control": "private, no-store",
+      // A saved Polaroid never changes. Only this browser may keep it, and only for the same
+      // session cookies, so another account or a signed-out visitor never reuses the copy.
+      "Cache-Control": "private, max-age=3600",
+      Vary: "Cookie",
       "X-Content-Type-Options": "nosniff",
     },
   });

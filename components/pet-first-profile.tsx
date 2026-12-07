@@ -23,15 +23,21 @@ export function PetFirstProfile({ profile, today }: { profile: PetProfile; today
 
   const loadSummary = useCallback(async () => {
     try {
-      const response = await fetch(`/api/my/pets/${profile.petId}/memories`);
+      // Counts and the newest photo only, with a large display copy instead of the original.
+      const response = await fetch(`/api/my/pets/${profile.petId}/memories?scope=summary&display=large`);
       if (!response.ok) {
         setSummary({ moments: 0, photos: 0, coverUrl: null });
         return;
       }
-      const body = await response.json() as { timeline?: Array<{ assets?: Array<{ contentType: string; url: string }> }> };
-      const timeline = body.timeline ?? [];
-      const images = timeline.flatMap((item) => item.assets ?? []).filter((asset) => asset.contentType.startsWith("image/"));
-      setSummary({ moments: timeline.length, photos: images.length, coverUrl: images[0]?.url ?? null });
+      const body = await response.json() as {
+        summary?: { memoryCount?: number; photoCount?: number; cover?: { url: string; displayUrl?: string } | null };
+      };
+      const counts = body.summary;
+      setSummary({
+        moments: counts?.memoryCount ?? 0,
+        photos: counts?.photoCount ?? 0,
+        coverUrl: counts?.cover ? counts.cover.displayUrl ?? counts.cover.url : null,
+      });
     } catch {
       setSummary({ moments: 0, photos: 0, coverUrl: null });
     }

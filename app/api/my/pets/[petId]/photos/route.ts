@@ -7,6 +7,8 @@ import {
 import { parseOptionalPlace } from "@/lib/memory-library";
 import { parsePhotoBatchDates, persistDatedPhotoBatch } from "@/lib/photo-batch";
 import { privateJson, requireOwnedPet } from "@/lib/pet-first-archive-server";
+import { storeDerived } from "@/lib/memory-media-server";
+import { after } from "next/server";
 
 export async function POST(
   request: Request,
@@ -28,6 +30,7 @@ export async function POST(
   const place = parseOptionalPlace(form.get("place"));
   if (place === undefined) return privateJson({ error: "invalid_metadata" }, 400);
 
+  const storedPhotos: { path: string; file: File }[] = [];
   const result = await persistDatedPhotoBatch(files.map((file, index) => ({
     file,
     happenedOn: photoMetadata.happenedOn[index] ?? null,
@@ -87,6 +90,7 @@ export async function POST(
       });
       if (upload.error) throw upload.error;
       onUploaded(path);
+      storedPhotos.push({ path, file });
       const asset = await access.supabase.from("pet_timeline_assets").insert({
         entry_id: entry.entryId,
         owner_user_id: access.user.id,
@@ -122,5 +126,14 @@ export async function POST(
     return privateJson({ error: result.stage === "entry" ? "save_failed" : "upload_failed" }, 500);
   }
 
+  // Smaller display copies are made after the response, so the upload itself is not slowed down.
+  after(async () => {
+    for (const photo of storedPhotos) {
+      const ref = { bucket: "life-archive-photos", path: photo.path };
+      const source = Buffer.from(await photo.file.arrayBuffer());
+      await storeDerived(access.supabase, ref, "thumb", source);
+      await storeDerived(access.supabase, ref, "display", source);
+    }
+  });
   return privateJson({ entryId: result.entryIds[0], entryIds: result.entryIds }, 201);
 }

@@ -2,6 +2,8 @@ import type { LifeStatus } from "@/lib/pet-first-archive";
 import { type StoryTab } from "@/lib/story-tabs";
 import Link from "next/link";
 
+import { TabPendingMark } from "./tab-pending-mark";
+
 export type { StoryTab };
 
 const TABS: StoryTab[] = ["home", "memories", "create", "pet"];
@@ -23,6 +25,7 @@ export function StoryTabbar({
           <Link key={tab} href={hrefs[tab]} prefetch={false} aria-current={current === tab ? "page" : undefined} className="st-tab relative z-[1]">
             <TabIcon tab={tab} />
             <span>{labels[tab]}</span>
+            <TabPendingMark />
           </Link>
         ))}
       </div>

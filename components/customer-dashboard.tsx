@@ -263,7 +263,7 @@ function HomeBranch({
 }
 
 function PetHero({ pet }: { pet: HomePet }) {
-  const src = pet.avatarUrl || POSE_ART.shibaHome;
+  const src = pet.avatarFullUrl || pet.avatarUrl || POSE_ART.shibaHome;
   return (
     <div className="relative mt-4 aspect-[4/3] overflow-hidden rounded-[22px] bg-[#dce8ef]">
       {/* eslint-disable-next-line @next/next/no-img-element */}

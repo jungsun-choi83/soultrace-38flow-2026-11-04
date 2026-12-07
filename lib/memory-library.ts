@@ -14,7 +14,14 @@ export type MemoryOrigin = "pet_first" | "legacy" | "polaroid";
 
 export type MemoryAsset = {
   assetId: string;
+  /** Full-resolution original: detail views, playback, downloads. */
   url: string;
+  /** Small display copy for tiles and covers, when one exists. */
+  thumbUrl?: string;
+  /** Large display copy for photos shown wide, when requested and available. */
+  displayUrl?: string;
+  /** Still frame for a video, when one was saved with it. */
+  posterUrl?: string;
   contentType: string;
   order: number;
 };
@@ -397,7 +404,7 @@ export function monthFolderCoverUrl(folder: YearMonthFolder<MemoryLibraryItem>):
   for (const day of folder.days) {
     for (const item of day.items) {
       const photo = item.assets.find((asset) => asset.contentType.startsWith("image/"));
-      if (photo) return photo.url;
+      if (photo) return photo.thumbUrl ?? photo.url;
     }
   }
   return null;

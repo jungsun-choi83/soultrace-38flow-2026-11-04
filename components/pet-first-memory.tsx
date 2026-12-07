@@ -33,6 +33,7 @@ import {
   type LifeStatus,
 } from "@/lib/pet-first-archive";
 import { fill, type PetFirstCopy } from "@/lib/storybook-copy";
+import { captureVideoPoster } from "@/lib/video-poster-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
@@ -90,7 +91,8 @@ export function PetFirstMemory({
       setLoading(false);
       return;
     }
-    const response = await fetch(`/api/my/pets/${petId}/memories`);
+    // A lone photo is shown wide, so ask for large display copies rather than the originals.
+    const response = await fetch(`/api/my/pets/${petId}/memories?display=large`);
     setLoading(false);
     if (!response.ok) {
       setLoadError(true);
@@ -185,6 +187,13 @@ export function PetFirstMemory({
       setSaving(false);
       setSaveError(true);
       return;
+    }
+    try {
+      // A still frame for the video's tile; the upload goes ahead without it if it cannot be made.
+      const poster = await captureVideoPoster(file);
+      if (poster) data.set("poster", poster, "poster.jpg");
+    } catch {
+      // No still frame; the video shows its own first frame instead.
     }
     const wasEmpty = timeline.length === 0;
     const response = await fetch(`/api/my/pets/${petId}/videos`, { method: "POST", body: data });
@@ -402,7 +411,7 @@ export function PetFirstMemory({
               {(favorites.length ? favorites : album).flatMap((item) => item.assets.filter((asset) => asset.contentType.startsWith("image/") || asset.contentType.startsWith("video/")).map((asset) => (
                 <li key={asset.assetId} className="overflow-hidden rounded-[15px] bg-[#dce8ef]">
                   {asset.contentType.startsWith("video/") ? (
-                    <video src={asset.url} controls className="aspect-square w-full object-contain bg-[#dce8ef]" />
+                    <video src={asset.url} poster={asset.posterUrl} controls className="aspect-square w-full object-contain bg-[#dce8ef]" />
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={asset.url} alt={item.title || petName} className="aspect-square w-full object-contain bg-[#dce8ef]" />
@@ -654,7 +663,7 @@ function MonthlyCard({
               <div key={asset.assetId} className={`st-polaroid ${index % 2 ? "rotate-1" : "-rotate-1"}`}>
                 {/* Signed storage URLs expire and are outside the image optimizer allowlist. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={asset.url} alt={item.title || petName} className="aspect-square w-full rounded-md object-cover" />
+                <img src={asset.thumbUrl ?? asset.url} alt={item.title || petName} loading="lazy" decoding="async" className="aspect-square w-full rounded-md object-cover" />
               </div>
             ))}
           </div>
@@ -701,13 +710,13 @@ function AlbumEntry({
             <div key={asset.assetId} className="st-polaroid">
               {/* Signed storage URLs expire and are outside the image optimizer allowlist. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={asset.url} alt={item.title || petName} loading="lazy" className="aspect-square w-full rounded-md object-contain bg-[#dce8ef]" />
+              <img src={images.length > 1 ? asset.thumbUrl ?? asset.url : asset.displayUrl ?? asset.url} alt={item.title || petName} loading="lazy" decoding="async" className="aspect-square w-full rounded-md object-contain bg-[#dce8ef]" />
             </div>
           ))}
         </div>
       ) : null}
       {videos.map((asset) => (
-        <video key={asset.assetId} src={asset.url} controls preload="metadata" className="mt-3 w-full rounded-2xl bg-[color:var(--st-cream)]" />
+        <video key={asset.assetId} src={asset.url} poster={asset.posterUrl} controls preload={asset.posterUrl ? "none" : "metadata"} className="mt-3 w-full rounded-2xl bg-[color:var(--st-cream)]" />
       ))}
       {item.title ? <p className="st-pen mt-3 text-xl leading-snug">{item.title}</p> : null}
       {item.story ? <p className="mt-2 whitespace-pre-wrap text-[0.95rem] leading-relaxed">{item.story}</p> : null}
