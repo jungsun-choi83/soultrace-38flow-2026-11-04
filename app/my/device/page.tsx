@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { CollarStudioRoute } from "@/components/collar-studio";
+import { singleParam, withBack } from "@/lib/back-link";
+import { pickCollarPet } from "@/lib/collar-config";
+import { readRememberedPet } from "@/lib/remembered-pet-server";
 import { DeviceLivingOnly } from "@/components/device-living-only";
 import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
 import { decideDeviceAccess } from "@/lib/memory-library";
@@ -34,16 +37,26 @@ export default async function DevicePage({
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
   if (!supabase || !user) {
     const previewPetId = petId && isUuid(petId) ? petId : null;
-    return <CollarStudioRoute step="hub" pet={previewPetId ? { petId: previewPetId, petName: "우리 아이" } : null} />;
+    return <CollarStudioRoute step="hub" pet={previewPetId ? { petId: previewPetId, petName: "우리 아이", ownerUserId: null } : null} />;
   }
 
-  if (!petId || !isUuid(petId)) {
+  // A pet named in the address is never swapped for another pet.
+  if (petId && !isUuid(petId)) notFound();
+  if (!petId) {
     const home = await loadPetHome(supabase, user.id);
     const pets = home?.pets ?? [];
+    // The pet the user was last on stays the pet, even when it cannot use a Collar.
+    const decision = pickCollarPet(pets, null, await readRememberedPet());
+    const keepBack = (href: string) => withBack(href, singleParam(params.back));
+    if (decision.kind === "pet") redirect(keepBack(`/my/device?pet=${decision.petId}`));
+    if (decision.kind === "living_only") {
+      const remembered = pets.find((pet) => pet.petId === decision.petId);
+      if (remembered) return <DeviceLivingOnly petName={remembered.petName} petId={remembered.petId} lifeStatus={remembered.lifeStatus} />;
+    }
     const collarPet = pets.find((pet) => pet.lifeStatus === "living") ?? pets.find((pet) => pet.lifeStatus !== "memorial");
-    if (collarPet) redirect(`/my/device?pet=${collarPet.petId}`);
+    if (collarPet) redirect(keepBack(`/my/device?pet=${collarPet.petId}`));
     const memorial = pets.find((pet) => pet.lifeStatus === "memorial");
-    if (memorial) return <DeviceLivingOnly petName={memorial.petName} />;
+    if (memorial) return <DeviceLivingOnly petName={memorial.petName} petId={memorial.petId} lifeStatus={memorial.lifeStatus} />;
     return <CollarStudioRoute step="hub" pet={null} />;
   }
 
@@ -51,8 +64,8 @@ export default async function DevicePage({
   if (result.status === "unavailable") return <PetFirstUnavailable />;
   if (result.status === "not_found") notFound();
   if (decideDeviceAccess(user.id, user.id, result.profile.lifeStatus) === "not_living") {
-    return <DeviceLivingOnly petName={result.profile.petName} />;
+    return <DeviceLivingOnly petName={result.profile.petName} petId={result.profile.petId} lifeStatus={result.profile.lifeStatus} />;
   }
 
-  return <CollarStudioRoute step="hub" pet={{ petId: result.profile.petId, petName: result.profile.petName }} />;
+  return <CollarStudioRoute step="hub" pet={{ petId: result.profile.petId, petName: result.profile.petName, ownerUserId: user.id, lifeStatus: result.profile.lifeStatus }} />;
 }

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { PetProfileForm } from "@/components/pet-profile-form";
 import { StorybookShell } from "@/components/pet-form-shell";
-import { authEntryPath } from "@/lib/auth-redirect";
+import { authEntryForPage } from "@/lib/auth-redirect";
 import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
 import { loadPetProfile } from "@/lib/pet-first-archive-data";
 import type { ServerSearchParams } from "@/lib/search-params";
@@ -32,14 +32,14 @@ export default async function EditPetPage({
   if (!isUuid(petId)) notFound();
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
-  if (!supabase || !user) redirect(authEntryPath(`/my/pets/${petId}/edit`));
+  if (!supabase || !user) redirect(authEntryForPage(`/my/pets/${petId}/edit`, query));
 
   const result = await loadPetProfile(supabase, user.id, petId);
   if (result.status === "unavailable") notFound();
   if (result.status === "not_found") notFound();
 
   return (
-    <StorybookShell backHref={`/dashboard?pet=${petId}`} titleKey="editPet" petId={petId} lifeStatus={result.profile.lifeStatus}>
+    <StorybookShell backHref={`/my/pets/${encodeURIComponent(petId)}?pet=${encodeURIComponent(petId)}`} titleKey="editPet" petId={petId} lifeStatus={result.profile.lifeStatus}>
       <PetProfileForm
         mode="edit"
         petId={result.profile.petId}

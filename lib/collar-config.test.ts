@@ -55,6 +55,7 @@ test("sending requires a connected, identified device", () => {
   assert.equal(canSendToDevice("unpaired", DEFAULT_COLLAR_CONFIG), false);
   assert.equal(canSendToDevice("connected", DEFAULT_COLLAR_CONFIG), false);
   assert.equal(canSendToDevice("connected", { ...DEFAULT_COLLAR_CONFIG, deviceId: "dev-1" }), true);
+  assert.equal(canSendToDevice("connected", { ...DEFAULT_COLLAR_CONFIG, deviceId: "dev-1", face: "photo" }), false);
   assert.equal(canSendToDevice("error", { ...DEFAULT_COLLAR_CONFIG, deviceId: "dev-1" }), false);
 });
 
@@ -73,6 +74,41 @@ test("saved collar settings restore the same face, overlays, brightness and wake
   assert.equal(restored?.petId, "pet-1");
   assert.equal(restoreCollarConfig("{", null), null);
   assert.equal(restoreCollarConfig(JSON.stringify({ face: "hologram" }), null), null);
+});
+
+test("choosing an archive photo selects Photo mode and preserves the other Collar settings", () => {
+  const before = {
+    ...DEFAULT_COLLAR_CONFIG,
+    face: "ring" as const,
+    top: "battery" as const,
+    bottom: "distance" as const,
+    brightness: 55,
+    wake: "always" as const,
+  };
+  const after = editCollarConfig(before, { type: "archive_photo", assetId: "photo-asset" });
+  assert.equal(after.face, "photo");
+  assert.equal(after.assetId, "photo-asset");
+  assert.equal(after.top, before.top);
+  assert.equal(after.bottom, before.bottom);
+  assert.equal(after.brightness, before.brightness);
+  assert.equal(after.wake, before.wake);
+  assert.equal(after.version, before.version + 1);
+});
+
+test("choosing a phone photo selects Photo mode and clears the archive asset without changing other settings", () => {
+  const before = {
+    ...DEFAULT_COLLAR_CONFIG,
+    face: "ring" as const,
+    assetId: "previous-archive-asset",
+    top: "heart" as const,
+    brightness: 60,
+  };
+  const after = editCollarConfig(before, { type: "local_photo" });
+  assert.equal(after.face, "photo");
+  assert.equal(after.assetId, null);
+  assert.equal(after.top, before.top);
+  assert.equal(after.brightness, before.brightness);
+  assert.equal(after.wake, before.wake);
 });
 
 test("simulated transport reaches applied only after a device ACK", async () => {

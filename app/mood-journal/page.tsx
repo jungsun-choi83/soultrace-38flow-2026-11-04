@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { singleParam, withBack } from "@/lib/back-link";
 import { notFound, redirect } from "next/navigation";
 
 import { MemorialSpaceClosed } from "@/components/memorial-space";
@@ -33,17 +34,19 @@ export default async function MoodJournalPage({
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
   if (!supabase || !user) return <MoodJournal profile={guestPreviewProfile("memorial")} />;
-  if (!petId || !isUuid(petId)) {
+  // A pet named in the address is never swapped for another pet.
+  if (petId && !isUuid(petId)) return <MemorialSpaceClosed reason="not_found" />;
+  if (!petId) {
     const memorialPet = await pickOwnedPet(supabase, user.id, "memorial");
     if (!memorialPet) return <MemorialSpaceClosed reason="not_memorial" />;
-    redirect(`/mood-journal?pet=${memorialPet.petId}`);
+    redirect(withBack(`/mood-journal?pet=${memorialPet.petId}`, singleParam(params.back)));
   }
 
   const result = await loadPetProfile(supabase, user.id, petId);
   if (result.status === "unavailable") return <PetFirstUnavailable />;
   if (result.status === "not_found") return <MemorialSpaceClosed reason="not_found" />;
   if (decideMemorialSpaceAccess(user.id, user.id, result.profile.lifeStatus) === "not_memorial") {
-    return <MemorialSpaceClosed reason="not_memorial" />;
+    return <MemorialSpaceClosed reason="not_memorial" petId={result.profile.petId} lifeStatus={result.profile.lifeStatus} />;
   }
 
   return <MoodJournal profile={result.profile} />;

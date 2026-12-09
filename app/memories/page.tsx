@@ -44,7 +44,8 @@ export default async function MemoriesPage({
     return <MemoriesArchive access="unavailable" pets={[]} selectedPetId={null} view={view} month={month} category={category} branch={branch} />;
   }
 
-  const choices = await loadMemoriesPets(supabase, user.id);
+  // Owned pets and pets shared with this user; shared ones are view-only.
+  const choices = await loadMemoriesPets(supabase, user.id, { includeShared: true });
   if (!choices) return <MemoriesArchive access="unavailable" pets={[]} selectedPetId={null} view={view} month={month} category={category} branch={branch} />;
 
   const pets: MemoriesPet[] = choices.map((pet) => ({
@@ -54,6 +55,7 @@ export default async function MemoriesPage({
     species: pet.species,
     avatarUrl: pet.avatarUrl,
     heroUrl: pet.avatarFullUrl ?? pet.avatarUrl,
+    access: pet.access,
   }));
   const selected = pets.find((pet) => pet.petId === requestedPetId)
     ?? (branch === "memorial"

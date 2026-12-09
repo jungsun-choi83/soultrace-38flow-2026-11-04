@@ -10,6 +10,8 @@ import {
   Noto_Serif_KR,
   Playfair_Display,
 } from "next/font/google";
+import { Suspense } from "react";
+import { RememberPet } from "@/components/remember-pet";
 import { Providers } from "./providers";
 import { SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site-url";
 import "./globals.css";
@@ -171,6 +173,9 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
         <Providers>{children}</Providers>
+        <Suspense fallback={null}>
+          <RememberPet />
+        </Suspense>
       </body>
     </html>
   );

@@ -18,9 +18,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 type AuthErrorState = "invalid_link" | "unavailable" | "signup_unavailable" | "signin_unavailable" | "request_failed" | "already_registered" | "invalid_credentials" | "email_not_confirmed" | "confirmation_unavailable" | "invalid_code" | "otp_expired" | "resend_wait" | "policy_failed" | null;
 const OTP_RESEND_COOLDOWN_MS = 30_000;
 
-export function AuthEntry({ returnTo, initialAuthError = null, passwordUpdated = false, initialMode }: { returnTo: string; initialAuthError?: AuthErrorState; passwordUpdated?: boolean; initialMode?: AuthMode }) {
+export function AuthEntry({ returnTo, initialAuthError = null, passwordUpdated = false, initialMode, backHref = "/" }: { returnTo: string; initialAuthError?: AuthErrorState; passwordUpdated?: boolean; initialMode?: AuthMode; backHref?: string }) {
   const { lang, t } = useLocale();
-  const [mode, setMode] = useState<AuthMode>(passwordUpdated || initialMode === "signin" ? "signin" : "signup");
+  // Sign-in is the default screen; "Create account" switches to registration.
+  const [mode, setMode] = useState<AuthMode>(initialMode === "signup" && !passwordUpdated ? "signup" : "signin");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [confirmationDestination, setConfirmationDestination] = useState<string | null>(null);
@@ -114,12 +115,14 @@ export function AuthEntry({ returnTo, initialAuthError = null, passwordUpdated =
       if (result === "email_not_confirmed") {
         const resent = await resendPasswordSignupOtp(client, {
           email,
-          redirectTo: confirmationRedirectTo(returnTo),
+          // An unconfirmed account is a new account: after the code it continues
+          // like registration (its own onboarding, or back to an invitation).
+          redirectTo: confirmationRedirectTo(newProfilePath),
         });
         if (resent === "sent") {
           setPassword("");
           setPasswordConfirmation("");
-          beginEmailConfirmation(returnTo);
+          beginEmailConfirmation(newProfilePath);
           return;
         }
       }
@@ -246,7 +249,7 @@ export function AuthEntry({ returnTo, initialAuthError = null, passwordUpdated =
   };
 
   return (
-    <PaperShell brand backHref="/" current="home" showTabs={false}>
+    <PaperShell brand backHref={backHref} current="home" showTabs={false}>
       <main className="mx-auto w-full max-w-[430px] flex-1 px-5 pb-8">
         <div className="relative mt-1 aspect-[16/9] overflow-hidden rounded-[22px] bg-[#f3e6cf]">
           <Image src={UIUX_AUTH_ART} alt="" fill sizes="430px" className="object-cover object-[center_12%]" priority />

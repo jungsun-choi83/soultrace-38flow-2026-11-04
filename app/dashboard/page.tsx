@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { dashboardHomePath } from "@/lib/entry-branch";
 import { loadEntryHome } from "@/lib/load-entry-home";
 import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
+import { MISSING_PET_PATH, dashboardPetId, requestedPetMissing } from "@/lib/remembered-pet";
+import { readRememberedPet } from "@/lib/remembered-pet-server";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
 
@@ -28,5 +30,9 @@ export default async function DashboardPage({
   const selectedPetId = requested && isUuid(requested) ? requested : null;
   const home = await loadEntryHome();
   if (!home.signedIn) redirect("/choose");
-  redirect(dashboardHomePath(home.pets, selectedPetId));
+  // A pet named in the address wins; with none, the remembered pet (when this
+  // account can open it and its status is set) instead of the choice screen.
+  if (requestedPetMissing(home.pets, requested)) redirect(MISSING_PET_PATH);
+  const petId = dashboardPetId(home.pets, selectedPetId, await readRememberedPet());
+  redirect(dashboardHomePath(home.pets, petId));
 }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { singleParam, withBack } from "@/lib/back-link";
 import { notFound, redirect } from "next/navigation";
 
 import { MemorialSpace, MemorialSpaceClosed } from "@/components/memorial-space";
@@ -32,12 +33,14 @@ export default async function MemorialSpacePage({
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
   if (!supabase || !user) return <MemorialSpace profile={guestPreviewProfile("memorial")} today={seoulToday()} />;
-  if (!petId || !isUuid(petId)) {
+  // A pet named in the address is never swapped for another pet.
+  if (petId && !isUuid(petId)) return <MemorialSpaceClosed reason="not_found" />;
+  if (!petId) {
     const memorialPet = await pickOwnedPet(supabase, user.id, "memorial");
     // From the "above the clouds" home, still open the quiet room as a preview
     // until a memorial pet is registered.
     if (!memorialPet) return <MemorialSpace profile={guestPreviewProfile("memorial")} today={seoulToday()} />;
-    redirect(`/memorial-space?pet=${memorialPet.petId}`);
+    redirect(withBack(`/memorial-space?pet=${memorialPet.petId}`, singleParam(params.back)));
   }
 
   const result = await loadPetProfile(supabase, user.id, petId);

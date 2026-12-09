@@ -14,6 +14,11 @@ const polaroid = readFileSync("app/polaroid/page.tsx", "utf8");
 const memorialSpace = readFileSync("app/memorial-space/page.tsx", "utf8");
 const petMemory = readFileSync("components/pet-first-memory.tsx", "utf8");
 const petRoster = readFileSync("components/pet-roster.tsx", "utf8");
+const myPetsPage = readFileSync("app/my/pets/page.tsx", "utf8");
+const petProfile = readFileSync("components/pet-first-profile.tsx", "utf8");
+const selector = readFileSync("components/pet-context-selector.tsx", "utf8");
+const newPetPage = readFileSync("app/my/pets/new/page.tsx", "utf8");
+const petForm = readFileSync("components/pet-profile-form.tsx", "utf8");
 
 test("four tabs stay home, memories, create, and pet", () => {
   const livingTabs = storyTabHrefs("pet-1", true, "living");
@@ -25,7 +30,7 @@ test("four tabs stay home, memories, create, and pet", () => {
   assert.equal(livingTabs.home, "/dashboard/living?pet=pet-1");
   assert.equal(livingTabs.memories, "/memories?pet=pet-1&view=months");
   assert.equal(livingTabs.create, "/create?pet=pet-1&branch=living");
-  assert.equal(livingTabs.pet, "/my/pets");
+  assert.equal(livingTabs.pet, "/my/pets?pet=pet-1");
   assert.equal(memorialTabs.home, "/dashboard/memorial?pet=pet-1");
   assert.equal(memorialTabs.memories, "/memories?pet=pet-1&view=months");
   assert.equal(memorialTabs.create, "/create?pet=pet-1&branch=memorial");
@@ -33,14 +38,14 @@ test("four tabs stay home, memories, create, and pet", () => {
   assert.equal(openTabs.memories, "/memories?view=months");
   assert.equal(storyTabHrefs(null, false, "unspecified").memories, "/memories?view=months");
   assert.equal(storyTabHrefs("pet-1", false, "living").memories, "/memories?pet=pet-1&view=months");
-  assert.match(petRoster, /href="\/my\/pets\/new"/);
+  assert.match(petRoster, /\/my\/pets\/new\?\$\{new URLSearchParams/);
   assert.match(petMemory, /<StoryTabbar current="memories"/);
   assert.match(petMemory, /<section id="album"/);
   assert.doesNotMatch(readFileSync("app/memories/page.tsx", "utf8"), /LifeArchiveAccessRequired|eternal-beam-access/);
   assert.match(readFileSync("app/life-archive/page.tsx", "utf8"), /LifeArchiveAccessRequired/);
   assert.match(readFileSync("components/memories-archive.tsx", "utf8"), /아직 기록한 추억이 없어요/);
   assert.equal(labels.home, "홈");
-  assert.equal(labels.pet, "내 아이");
+  assert.equal(labels.pet, petFirstCopy("ko").myPets);
   assert.equal(Object.keys(labels).includes("context"), false);
   assert.doesNotMatch(JSON.stringify(livingTabs), /beam-scene|eternal-beam|memorial-space|\/my\/device/);
   assert.match(tabbar, /"home", "memories", "create", "pet"/);
@@ -59,4 +64,35 @@ test("create hub reuses letter and polaroid engines instead of replacing them", 
   assert.match(polaroid, /PolaroidEntry/);
   assert.match(memorialSpace, /MemorialSpace/);
   assert.doesNotMatch(createHub, /checkout|tosspayments|결제하기/);
+});
+
+test("My Pets keeps account management separate from the active pet and preserves the selected pet in profiles", () => {
+  assert.match(petRoster, /activePetId = null/);
+  assert.match(petRoster, /current\.find\(\(pet\) => pet\.petId === activePetId\)/);
+  assert.match(petRoster, /const profileHref = `\/my\/pets\/\$\{encodeURIComponent\(pet\.petId\)\}\?pet=\$\{encodeURIComponent\(pet\.petId\)\}`/);
+  assert.match(petRoster, /<Link href=\{withBack\(profileHref\)\}/);
+  assert.doesNotMatch(petRoster, /View profile|Open space/);
+  assert.match(petRoster, /copy\.addAnother/);
+  assert.match(myPetsPage, /activePetId/);
+  assert.match(petProfile, /storyTabProps\(copy, petId, true, profile\.lifeStatus\)/);
+  assert.match(petProfile, /Open \$\{profile\.petName\}'s space/);
+  assert.match(storyTabHrefs("pet-1", true, "living").pet, /\/my\/pets\?pet=pet-1/);
+});
+
+test("pet selector stays compact for one pet and offers status, selection, and pet management for multiple pets", () => {
+  assert.match(selector, /if \(pets\.length < 2\)/);
+  assert.match(selector, /<details/);
+  assert.match(selector, /selectedPetId/);
+  assert.match(selector, /statusLabels\[pet\.lifeStatus\]/);
+  assert.match(selector, /manageHref/);
+  assert.match(selector, /closePetSelector\(event\); onNavigate\?\.\(event, hrefFor\(pet\)\)/, "pet selection closes before client navigation or a draft prompt");
+  assert.match(selector, /function closePetSelector[\s\S]*?currentTarget\.closest\("details"\)[\s\S]*?disclosure\.open = false/);
+  assert.match(selector, /onClick=\{closePetSelector\}[^>]*>\{manageLabel\}/, "manage-pets navigation also closes the selector");
+});
+
+test("adding a pet preserves the old selection on cancel and opens the new pet after save", () => {
+  assert.match(petRoster, /continueTo: manageHref/);
+  assert.match(newPetPage, /safeAuthReturnPath\(rawContinueTo, "\/my\/pets"\)/);
+  assert.match(petForm, /Cancel and return to My Pets/);
+  assert.match(petForm, /continuation \?\? \(finishingCreate \? `\/dashboard\?pet=/);
 });

@@ -1,12 +1,14 @@
 "use client";
 
 import { useLocale } from "@/components/locale-provider";
+import { useWithBack } from "@/components/storybook/story-back";
+import { storyHomeHref } from "@/lib/story-tabs";
 import { StoryBrandHeader } from "@/components/storybook/story-chrome";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
+import { PetContextSelector } from "@/components/pet-context-selector";
 import {
   entryHomePath,
   petsOnBranch,
-  petsOnOtherBranch,
 } from "@/lib/entry-branch";
 import { recentMemoriesForPet } from "@/lib/home-memory-preview";
 import { memorialSpaceHref, memoriesHref, memoriesMonthHref } from "@/lib/memory-library";
@@ -16,6 +18,7 @@ import { POSE_ART } from "@/lib/pose-art";
 import { petFirstCopy } from "@/lib/storybook-copy";
 import { storyTabProps } from "@/lib/story-tabs";
 import Link from "next/link";
+import { settingsPagePath } from "@/lib/pet-family";
 
 const COPY = {
   ko: {
@@ -69,26 +72,33 @@ export function MemorialHome({
   const copy = COPY[lang === "en" ? "en" : "ko"];
   const tabs = petFirstCopy(lang);
   const here = petsOnBranch(pets, "memorial", selectedPetId);
-  const elsewhere = petsOnOtherBranch(pets, "memorial");
-  const waiting = pets.filter((pet) => pet.lifeStatus === "unspecified" && pet.petId !== selectedPetId);
   const selected = here.find((pet) => pet.petId === selectedPetId) ?? here.find((pet) => pet.lifeStatus === "memorial") ?? null;
   const petId = selected?.petId ?? null;
+  // An unset pet shown here keeps its own status for Home: never assumed memorial.
+  const homeStatus = selected?.lifeStatus === "unspecified" ? "unspecified" : "memorial";
+  const withBack = useWithBack();
   const memorialPetId = selected?.lifeStatus === "memorial" ? selected.petId : (here.find((pet) => pet.lifeStatus === "memorial")?.petId ?? null);
   const memories = recentMemoriesForPet(recent, petId);
   const photos = memories.filter((item) => item.kind === "photo" && item.imageUrl).slice(0, 3);
   const hero = photos[0]?.imageUrl ?? CLEAN_ART.memorialHero;
   const scenes = photos.length > 0 ? photos.map((item) => item.imageUrl as string) : FALLBACK_SCENES;
-  const recordHref = petId ? `/my/pets/${encodeURIComponent(petId)}/memories/record` : "/my/pets/new?status=memorial";
-  const albumHref = petId ? `/my/pets/${encodeURIComponent(petId)}/memories#album` : memoriesHref(null, "memorial");
+  const recordHref = withBack(petId ? `/my/pets/${encodeURIComponent(petId)}/memories/record` : "/my/pets/new?status=memorial");
+  // A pet shared with this user: memories are view-only in the Memories tab;
+  // recording, the memorial hall and letters/Polaroids stay the owner's.
+  const shared = selected?.access === "family";
+  const albumHref = shared && petId
+    ? memoriesMonthHref(petId, null, "memorial")
+    : petId ? withBack(`/my/pets/${encodeURIComponent(petId)}/memories#album`) : memoriesHref(null, "memorial");
   const importHref = signedIn ? recordHref : memoriesHref(petId, "memorial");
   const monthlyHref = memoriesMonthHref(petId, null, "memorial");
   const createHref = petId ? `/create?pet=${encodeURIComponent(petId)}&branch=memorial` : "/create?branch=memorial";
-  const hallHref = memorialPetId ? memorialSpaceHref(memorialPetId) : "/memorial-space";
+  const hallHref = withBack(memorialPetId ? memorialSpaceHref(memorialPetId) : "/memorial-space");
 
   return (
     <div data-testid="memorial-home" className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
       <main className="mx-auto w-full max-w-xl flex-1 px-5 pb-8 pt-4">
-        <StoryBrandHeader homeHref={entryHomePath("memorial", petId)} settingsHref="/settings" settingsLabel={tabs.settingsTitle} />
+        <StoryBrandHeader homeHref={storyHomeHref(petId, signedIn, homeStatus)} settingsHref={settingsPagePath(petId)} settingsLabel={tabs.settingsTitle} />
+        <PetContextSelector pets={pets} selectedPetId={petId} statusLabels={{ living: tabs.living, memorial: tabs.memorial, unspecified: tabs.unspecified }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage all pets" : "모든 아이 관리"} manageHref={petId ? `/my/pets?pet=${encodeURIComponent(petId)}` : "/my/pets"} hrefFor={(pet) => entryHomePath(pet.lifeStatus === "memorial" ? "memorial" : "living", pet.petId)} />
 
         <section className="relative mt-4 overflow-hidden rounded-[22px] bg-[#1d2430]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -99,9 +109,9 @@ export function MemorialHome({
           </div>
         </section>
 
-        <Link href={importHref} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-full bg-[#31402c] px-4 text-center text-sm font-semibold text-[#f7f1e4]">
+        {shared ? null : <Link href={importHref} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-full bg-[#31402c] px-4 text-center text-sm font-semibold text-[#f7f1e4]">
           {copy.import}
-        </Link>
+        </Link>}
 
         <section className="mt-6" aria-labelledby="memorial-scenes">
           <div className="flex items-baseline justify-between gap-3">
@@ -121,25 +131,15 @@ export function MemorialHome({
         </section>
 
         <div className="mt-4 grid gap-3">
-          <ActionRow href={hallHref} title={copy.hallTitle} body={copy.hallBody} mark="hall" />
-          <ActionRow href={createHref} title={copy.createTitle} body={copy.createBody} mark="create" />
+          {shared ? null : <ActionRow href={hallHref} title={copy.hallTitle} body={copy.hallBody} mark="hall" />}
+          {shared ? null : <ActionRow href={createHref} title={copy.createTitle} body={copy.createBody} mark="create" />}
           <ActionRow href={monthlyHref} title={copy.monthTitle} body={copy.monthBody} mark="month" />
         </div>
 
-        {selected ? <CurrentPet pet={selected} /> : null}
         {signedIn && pets.length === 0 ? <EmptyPets /> : null}
-
-        <PetSwitch
-          here={here}
-          elsewhere={elsewhere}
-          waiting={waiting}
-          selectedId={petId}
-          otherLabel={copy.other}
-          confirmLabel={copy.confirm}
-          pickLabel={copy.pick}
-        />
+        {signedIn && pets.length > 0 && !selected ? <NoPetOnBranch /> : null}
       </main>
-      <StoryTabbar current="home" {...storyTabProps(tabs, petId, signedIn, "memorial")} />
+      <StoryTabbar current="home" {...storyTabProps(tabs, petId, signedIn, homeStatus)} />
     </div>
   );
 }
@@ -169,109 +169,31 @@ function ActionRow({
   );
 }
 
-function CurrentPet({ pet }: { pet: HomePet }) {
-  return (
-    <div className="mt-4 flex min-w-0 items-center gap-3">
-      <PetFace pet={pet} />
-      <p className="min-w-0 truncate text-base font-semibold text-[#1e4d3a]">{pet.petName}</p>
-    </div>
-  );
-}
-
 function EmptyPets() {
   const { lang } = useLocale();
   const copy = petFirstCopy(lang);
+  const withBack = useWithBack();
   return (
     <section className="st-card mt-4 px-4 py-4">
       <p className="text-sm leading-6 text-[#1e4d3a]">{copy.emptyPets}</p>
-      <Link href="/my/pets/new" className="st-btn st-btn-forest mt-3 w-full">{copy.createPet}</Link>
+      <Link href={withBack("/my/pets/new")} className="st-btn st-btn-forest mt-3 w-full">{copy.createPet}</Link>
     </section>
   );
 }
 
-function PetFace({ pet }: { pet: HomePet }) {
-  if (pet.avatarUrl) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={pet.avatarUrl} alt="" className="size-10 shrink-0 rounded-full object-cover" />
-    );
-  }
+function NoPetOnBranch() {
+  const { lang } = useLocale();
+  const copy = petFirstCopy(lang);
+  const withBack = useWithBack();
+  const body = lang === "en"
+    ? "There isn’t a pet in this space yet. Add one to make this personal space yours."
+    : "이 공간에 등록된 아이가 아직 없어요. 아이를 추가해 이 공간을 만들어 보세요.";
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={POSE_ART.shibaSpring} alt="" className="size-10 shrink-0 rounded-full bg-[#f6ebe3] object-contain" />
+    <section className="st-card mt-4 px-4 py-4">
+      <p className="text-sm leading-6 text-[#1e4d3a]">{body}</p>
+      <Link href={withBack("/my/pets/new?status=memorial")} className="st-btn st-btn-forest mt-3 w-full">{copy.createPet}</Link>
+      <Link href="/my/pets" className="st-link mt-2 inline-flex min-h-10 w-full items-center justify-center text-sm">{copy.myPets}</Link>
+    </section>
   );
 }
 
-function PetSwitch({
-  here,
-  elsewhere,
-  waiting,
-  selectedId,
-  otherLabel,
-  confirmLabel,
-  pickLabel,
-}: {
-  here: HomePet[];
-  elsewhere: HomePet[];
-  waiting: HomePet[];
-  selectedId: string | null;
-  otherLabel: string;
-  confirmLabel: string;
-  pickLabel: string;
-}) {
-  const total = here.length + elsewhere.length + waiting.length;
-  const currentShown = here.some((pet) => pet.petId === selectedId);
-  if (total === 0 || (total === 1 && currentShown)) return null;
-  return (
-    <div className="mt-4 grid gap-3">
-      {here.length > 0 ? (
-        <ul className="flex gap-2 overflow-x-auto">
-          {here.map((pet) => (
-            <li key={pet.petId}>
-              <Link
-                href={entryHomePath("memorial", pet.petId)}
-                aria-current={pet.petId === selectedId ? "true" : undefined}
-                className="inline-flex min-h-11 max-w-[16rem] items-center gap-2 rounded-full border border-[#c9d7b8] bg-[#f3f7ea] px-3 text-sm font-semibold text-[#163e2e]"
-              >
-                <PetFace pet={pet} />
-                <span className="min-w-0 truncate">{pet.petName}</span>
-                {pet.species ? <span className="shrink-0 text-xs font-medium text-[#3e6274]">{pet.species}</span> : null}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {elsewhere.length > 0 ? (
-        <div>
-          <p className="text-xs font-semibold text-[#3e6274]">{otherLabel}</p>
-          <ul className="mt-2 flex gap-2 overflow-x-auto">
-            {elsewhere.map((pet) => (
-              <li key={pet.petId}>
-                <Link href={entryHomePath("living", pet.petId)} className="inline-flex min-h-11 max-w-[16rem] items-center gap-2 rounded-full border border-[#d9c2b0] px-3 text-sm text-[#1e4d3a]">
-                  <PetFace pet={pet} />
-                  <span className="min-w-0 truncate">{pet.petName}</span>
-                  {pet.species ? <span className="shrink-0 text-xs">{pet.species}</span> : null}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {waiting.length > 0 ? (
-        <div>
-          <p className="text-xs font-semibold text-[#3e6274]">{confirmLabel}</p>
-          <ul className="mt-2 grid gap-2">
-            {waiting.map((pet) => (
-              <li key={pet.petId}>
-                <Link href={entryHomePath("memorial", pet.petId)} className="inline-flex min-h-11 max-w-full items-center gap-2 text-sm font-semibold text-[#1e4d3a]">
-                  <PetFace pet={pet} />
-                  <span className="min-w-0 truncate">{pet.petName}{pet.species ? ` · ${pet.species}` : ""} · {pickLabel}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </div>
-  );
-}

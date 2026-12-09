@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { PetProfileForm } from "@/components/pet-profile-form";
 import { StorybookShell } from "@/components/pet-form-shell";
-import { authEntryPath } from "@/lib/auth-redirect";
+import { authEntryForPage, safeAuthReturnPath } from "@/lib/auth-redirect";
 import { isPetFirstArchiveEnabled, type LifeStatus } from "@/lib/pet-first-archive";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
@@ -24,17 +24,18 @@ export default async function NewPetPage({
   if (!isPetFirstArchiveEnabled()) notFound();
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
-  if (!supabase || !user) redirect(authEntryPath("/my/pets/new"));
   const params = await searchParams;
+  if (!supabase || !user) redirect(authEntryForPage("/my/pets/new", params));
   const raw = Array.isArray(params.status) ? params.status[0] : params.status;
   const rawContinueTo = Array.isArray(params.continueTo) ? params.continueTo[0] : params.continueTo;
+  const continueTo = rawContinueTo ? safeAuthReturnPath(rawContinueTo, "/my/pets") : null;
   const lifeStatus: LifeStatus = raw === "living" || raw === "memorial" ? raw : "unspecified";
 
   return (
-    <StorybookShell backHref="/dashboard" titleKey="createPet">
+    <StorybookShell backHref={continueTo ?? "/dashboard"} titleKey="createPet">
       <PetProfileForm
         mode="create"
-        continueTo={rawContinueTo ?? null}
+        continueTo={continueTo}
         initial={{ petName: "", lifeStatus, species: null, birthday: null, adoptedOn: null, traits: null }}
       />
     </StorybookShell>

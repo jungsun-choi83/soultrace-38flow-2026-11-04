@@ -1,0 +1,99 @@
+import Link from "next/link";
+import type { MouseEvent } from "react";
+import type { LifeStatus } from "@/lib/pet-first-archive";
+import { POSE_ART } from "@/lib/pose-art";
+
+export type PetContextOption = {
+  petId: string;
+  petName: string;
+  lifeStatus: LifeStatus;
+  species?: string | null;
+  avatarUrl?: string | null;
+};
+
+export function PetContextSelector({
+  pets,
+  selectedPetId,
+  statusLabels,
+  selectedLabel,
+  manageLabel,
+  manageHref,
+  hrefFor,
+  onNavigate,
+}: {
+  pets: PetContextOption[];
+  selectedPetId: string | null;
+  statusLabels: Record<LifeStatus, string>;
+  selectedLabel: string;
+  manageLabel: string;
+  manageHref: string;
+  hrefFor: (pet: PetContextOption) => string;
+  onNavigate?: (event: MouseEvent<HTMLAnchorElement>, href: string) => void;
+}) {
+  const selected = pets.find((pet) => pet.petId === selectedPetId);
+  if (!selected) return null;
+
+  const identity = (
+    <>
+      <PetFace pet={selected} />
+      <span className="min-w-0 flex-1 text-left">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm font-semibold text-[#1e4d3a]">{selected.petName}</span>
+          {pets.length > 1 ? <Chevron /> : null}
+        </span>
+        <span className="mt-0.5 block truncate text-xs text-[#3e6274]">{statusLabels[selected.lifeStatus]}</span>
+      </span>
+    </>
+  );
+
+  if (pets.length < 2) {
+    return <div className="flex min-h-12 items-center gap-2 border-b border-[#b4ccc5]/50 py-2">{identity}</div>;
+  }
+
+  return (
+    <details className="group relative z-20 border-b border-[#b4ccc5]/50 py-2">
+      <summary aria-label={`${selected.petName}. ${statusLabels[selected.lifeStatus]}. ${selectedLabel}`} className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#55603a] [&::-webkit-details-marker]:hidden">
+        {identity}
+      </summary>
+      <ul className="absolute inset-x-0 top-full z-50 mt-2 max-h-[min(60svh,25rem)] overflow-y-auto rounded-2xl border border-[#d9c2b0] bg-[#f6ebe3] p-2 shadow-[0_18px_40px_-18px_rgba(30,77,58,0.55)]">
+        {pets.map((pet) => {
+          const current = pet.petId === selected.petId;
+          return (
+            <li key={pet.petId}>
+              <Link href={hrefFor(pet)} onClick={(event) => { closePetSelector(event); onNavigate?.(event, hrefFor(pet)); }} aria-current={current ? "page" : undefined} className={`flex min-h-14 items-center gap-3 rounded-xl px-3 py-2 text-[#1e4d3a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#55603a] ${current ? "bg-[#e4eadb]" : "hover:bg-white/60"}`}>
+                <PetFace pet={pet} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">{pet.petName}</span>
+                  <span className="block truncate text-xs text-[#3e6274]">{statusLabels[pet.lifeStatus]}</span>
+                </span>
+                {current ? <span className="shrink-0 rounded-full bg-[#55603a] px-2.5 py-1 text-xs font-semibold text-[#f6ebe3]">{selectedLabel}</span> : null}
+              </Link>
+            </li>
+          );
+        })}
+        <li className="mt-1 border-t border-[#d9c2b0] pt-1">
+          <Link href={manageHref} onClick={closePetSelector} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-[#55603a] hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#55603a]">{manageLabel}</Link>
+        </li>
+      </ul>
+    </details>
+  );
+}
+
+function closePetSelector(event: MouseEvent<HTMLAnchorElement>) {
+  const disclosure = event.currentTarget.closest("details");
+  if (disclosure) disclosure.open = false;
+}
+
+function PetFace({ pet }: { pet: Pick<PetContextOption, "avatarUrl"> }) {
+  return pet.avatarUrl ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={pet.avatarUrl} alt="" className="size-9 shrink-0 rounded-full border border-white object-cover" />
+  ) : (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={POSE_ART.shibaSpring} alt="" className="size-9 shrink-0 rounded-full border border-white bg-[#e7f0f4] object-contain" />
+  );
+}
+
+function Chevron() {
+  return <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5 shrink-0 text-[#60715a] transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m3.5 6 4.5 4 4.5-4" /></svg>;
+}

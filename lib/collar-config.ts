@@ -2,7 +2,7 @@ export type CollarFace = "video" | "steps" | "ring" | "minimal" | "photo";
 export type OverlayMetric = "name" | "steps" | "elapsed" | "distance" | "battery" | "heart" | "none";
 export type WakePolicy = "tap" | "raise" | "always";
 export type TransferState = "draft" | "queued" | "transferring" | "awaiting_ack" | "applied" | "failed" | "canceled";
-export type DeviceLink = "unpaired" | "connected" | "error";
+export type DeviceLink = "unpaired" | "connected" | "reconnecting" | "error";
 
 export type CollarConfig = {
   deviceId: string | null;
@@ -34,6 +34,8 @@ export const DEFAULT_COLLAR_CONFIG: CollarConfig = {
 
 export type CollarEdit =
   | { type: "face"; value: CollarFace }
+  | { type: "archive_photo"; assetId: string }
+  | { type: "local_photo" }
   | { type: "top" | "bottom"; value: OverlayMetric }
   | { type: "brightness"; value: number }
   | { type: "wake"; value: WakePolicy };
@@ -43,6 +45,11 @@ export function editCollarConfig(config: CollarConfig, edit: CollarEdit): Collar
     case "face":
       if (!COLLAR_FACES.includes(edit.value)) return config;
       return { ...config, face: edit.value, version: config.version + 1 };
+    case "archive_photo":
+      if (!edit.assetId) return config;
+      return { ...config, face: "photo", assetId: edit.assetId, version: config.version + 1 };
+    case "local_photo":
+      return { ...config, face: "photo", assetId: null, version: config.version + 1 };
     case "top":
     case "bottom":
       if (!OVERLAY_METRICS.includes(edit.value)) return config;
@@ -76,7 +83,7 @@ export function nextTransferState(state: TransferState, event: TransferEvent): T
 }
 
 export function canSendToDevice(link: DeviceLink, config: CollarConfig): boolean {
-  return link === "connected" && config.deviceId !== null;
+  return link === "connected" && config.deviceId !== null && config.face !== "photo";
 }
 
 export function restoreCollarConfig(raw: string | null, petId: string | null): CollarConfig | null {
@@ -109,6 +116,116 @@ export function restoreCollarConfig(raw: string | null, petId: string | null): C
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Storage kept apart per account and pet                              */
+/* ------------------------------------------------------------------ */
+
+const COLLAR_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** One record for every pet in the tab; read once to be dropped, never restored. */
+export const LEGACY_COLLAR_CONFIG_KEY = "soultrace.collar.config.v1";
+/** Per pet, but shared by every account in the tab; never restored. */
+export const LEGACY_COLLAR_PHOTO_KEY_PREFIX = "soultrace.collar.photo.v1:";
+const COLLAR_CONFIG_KEY_PREFIX = "soultrace.collar.config.v2:";
+const COLLAR_PHOTO_KEY_PREFIX = "soultrace.collar.photo.v2:";
+const COLLAR_ARCHIVE_PHOTO_KEY_PREFIX = "soultrace.collar.archive-photo.v1:";
+
+/** The account part of a key: the signed-in account, or "guest" when signed out. */
+export function collarStorageScope(ownerUserId: string | null | undefined): string | null {
+  if (ownerUserId == null || ownerUserId === "") return "guest";
+  return COLLAR_ID_PATTERN.test(ownerUserId) ? ownerUserId.toLowerCase() : null;
+}
+
+function scopedKey(prefix: string, ownerUserId: string | null | undefined, petId: string | null | undefined): string | null {
+  const scope = collarStorageScope(ownerUserId);
+  if (!scope || !petId || !COLLAR_ID_PATTERN.test(petId)) return null;
+  return `${prefix}${scope}:${petId.toLowerCase()}`;
+}
+
+/** Session key for one account's Collar settings for one pet. Null without a valid pet. */
+export function collarConfigStorageKey(ownerUserId: string | null | undefined, petId: string | null | undefined): string | null {
+  return scopedKey(COLLAR_CONFIG_KEY_PREFIX, ownerUserId, petId);
+}
+
+/** Session key for one account's phone-uploaded Collar photo for one pet. */
+export function collarPhotoStorageKey(ownerUserId: string | null | undefined, petId: string | null | undefined): string | null {
+  return scopedKey(COLLAR_PHOTO_KEY_PREFIX, ownerUserId, petId);
+}
+
+/** Session key for the owner-checked archive photo selected for one pet's Collar. */
+export function collarArchivePhotoStorageKey(ownerUserId: string | null | undefined, petId: string | null | undefined): string | null {
+  return scopedKey(COLLAR_ARCHIVE_PHOTO_KEY_PREFIX, ownerUserId, petId);
+}
+
+/**
+ * Session keys to remove on sign-out or when old records are dropped: every Collar
+ * setting, phone photo, and archive photo selection key. The lost-pet contact
+ * (localStorage, already per account and pet) is not included.
+ */
+export function collarSessionKeysToClear(keys: Iterable<string>): string[] {
+  const result: string[] = [];
+  for (const key of keys) {
+    if (
+      key === LEGACY_COLLAR_CONFIG_KEY ||
+      key.startsWith(LEGACY_COLLAR_PHOTO_KEY_PREFIX) ||
+      key.startsWith(COLLAR_CONFIG_KEY_PREFIX) ||
+      key.startsWith(COLLAR_PHOTO_KEY_PREFIX) ||
+      key.startsWith(COLLAR_ARCHIVE_PHOTO_KEY_PREFIX)
+    ) {
+      result.push(key);
+    }
+  }
+  return result;
+}
+
+/**
+ * Restores settings saved for exactly this pet. A record saved for another pet, or
+ * without a pet, is refused (null) instead of being given this pet's id.
+ */
+export function restoreCollarConfigForPet(raw: string | null, petId: string | null | undefined): CollarConfig | null {
+  if (!petId) return null;
+  const restored = restoreCollarConfig(raw, null);
+  if (!restored?.petId || restored.petId.toLowerCase() !== petId.toLowerCase()) return null;
+  return restored;
+}
+
+export type CollarRoutePet = { petId: string; lifeStatus: string | null | undefined };
+
+export type CollarPetDecision =
+  | { kind: "pet"; petId: string }
+  | { kind: "living_only"; petId: string }
+  | { kind: "not_found" }
+  | { kind: "choose" };
+
+/**
+ * Which pet a Collar screen opens. A pet named in the address is never swapped for
+ * another pet: a memorial or unset pet gets the "living pets only" screen, and an
+ * unknown pet gets "not found". With no pet named, the remembered pet (when this
+ * account can open it) is judged the same way; otherwise only a single living pet
+ * is opened, and several living pets ask the user to choose.
+ */
+export function pickCollarPet(
+  pets: readonly CollarRoutePet[],
+  requestedPetId: string | null | undefined,
+  rememberedPetId?: string | null,
+): CollarPetDecision {
+  const find = (id: string | null | undefined) =>
+    id ? pets.find((pet) => pet.petId.toLowerCase() === id.toLowerCase()) : undefined;
+  const judge = (pet: CollarRoutePet): CollarPetDecision =>
+    pet.lifeStatus === "living" ? { kind: "pet", petId: pet.petId } : { kind: "living_only", petId: pet.petId };
+
+  if (requestedPetId) {
+    const requested = find(requestedPetId);
+    return requested ? judge(requested) : { kind: "not_found" };
+  }
+  // The pet the user was last on stays the pet, even when it cannot use a Collar.
+  const remembered = find(rememberedPetId);
+  if (remembered) return judge(remembered);
+  const living = pets.filter((pet) => pet.lifeStatus === "living");
+  if (living.length === 1) return { kind: "pet", petId: living[0].petId };
+  return { kind: "choose" };
+}
+
 type Labels = {
   faces: Record<CollarFace, string>;
   metrics: Record<OverlayMetric, string>;
@@ -122,7 +239,7 @@ const KO_LABELS: Labels = {
   metrics: { name: "우리 아이 이름", steps: "걸음수", elapsed: "산책 시간", distance: "이동 거리", battery: "배터리", heart: "산책 하트", none: "표시 안 함" },
   wake: { tap: "화면 터치", raise: "움직임 감지 (검증 예정)", always: "항상 켜짐 · 배터리 소모 큼" },
   transfer: { draft: "전송 전", queued: "보낼 준비 완료", transferring: "보내는 중", awaiting_ack: "기기 확인 기다리는 중", applied: "기기에 적용됨", failed: "보내지 못했어요", canceled: "취소했어요" },
-  link: { unpaired: "미연결 · 개발 중", connected: "연결됨", error: "통신 오류" },
+  link: { unpaired: "미연결", connected: "연결됨", reconnecting: "다시 연결하는 중", error: "통신 오류" },
 };
 
 const EN_LABELS: Labels = {
@@ -130,7 +247,7 @@ const EN_LABELS: Labels = {
   metrics: { name: "Pet name", steps: "Steps", elapsed: "Walk time", distance: "Distance", battery: "Battery", heart: "Walk heart", none: "Hidden" },
   wake: { tap: "Tap screen", raise: "Motion wake (to be verified)", always: "Always on · high battery use" },
   transfer: { draft: "Not sent", queued: "Ready to send", transferring: "Sending", awaiting_ack: "Waiting for device", applied: "Applied on device", failed: "Could not send", canceled: "Canceled" },
-  link: { unpaired: "Not connected · in development", connected: "Connected", error: "Connection error" },
+  link: { unpaired: "Not connected", connected: "Connected", reconnecting: "Reconnecting", error: "Connection error" },
 };
 
 export function collarLabels(lang: "ko" | "en"): Labels {

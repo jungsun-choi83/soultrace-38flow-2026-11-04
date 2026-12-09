@@ -1,4 +1,6 @@
 import type { LifeStatus } from "./pet-first-archive.ts";
+import { hrefWithSearchParams, type ServerSearchParams } from "./search-params.ts";
+import { serviceChannelConflictsWithPet } from "./service-channel.ts";
 
 export type EntryBranch = "living" | "memorial";
 
@@ -13,6 +15,18 @@ export type BranchPetRef = {
 export function entryHomePath(branch: EntryBranch, petId?: string | null): string {
   const base = branch === "memorial" ? "/dashboard/memorial" : "/dashboard/living";
   return petId ? `${base}?pet=${encodeURIComponent(petId)}` : base;
+}
+
+/**
+ * The Home that shows one pet: its own living or memorial Home. A pet whose status
+ * is not set keeps its id and goes to the status choice for that pet (the same
+ * place /dashboard sends it); it is never assumed to be living.
+ * Without a pet, /dashboard decides (it may use the remembered pet).
+ */
+export function petHomeHref(petId: string | null | undefined, lifeStatus: LifeStatus | string | null | undefined): string {
+  if (!petId) return "/dashboard";
+  if (lifeStatus === "living" || lifeStatus === "memorial") return entryHomePath(lifeStatus, petId);
+  return `/choose?pet=${encodeURIComponent(petId)}`;
 }
 
 export function writeEntryBranch(
@@ -64,8 +78,8 @@ export function dashboardHomePath(pets: BranchPetRef[], selectedPetId?: string |
 }
 
 /**
- * When the requested pet is gone, open the one remaining confirmed pet.
- * Several pets stay on the home the user opened so they can choose.
+ * When the requested pet is gone, fall back only to a pet on the requested branch.
+ * Several pets, or pets only on the other branch, stay on the home the user opened.
  */
 export function fallbackHomePath(
   branch: EntryBranch,
@@ -81,8 +95,6 @@ export function fallbackHomePath(
   if (branch === "memorial" && memorial.length === 1 && living.length === 0) {
     return entryHomePath("memorial", memorial[0].petId);
   }
-  if (living.length === 0 && memorial.length === 1) return entryHomePath("memorial", memorial[0].petId);
-  if (memorial.length === 0 && living.length === 1) return entryHomePath("living", living[0].petId);
   const unspecified = pets.filter((pet) => pet.lifeStatus !== "living" && pet.lifeStatus !== "memorial");
   if (living.length === 0 && memorial.length === 0 && unspecified.length === 1) {
     return `/choose?pet=${encodeURIComponent(unspecified[0].petId)}`;
@@ -114,4 +126,43 @@ export function petsOnBranch<T extends BranchPetRef>(
 export function petsOnOtherBranch<T extends BranchPetRef>(pets: T[], branch: EntryBranch): T[] {
   const other: EntryBranch = branch === "living" ? "memorial" : "living";
   return pets.filter((pet) => pet.lifeStatus === other);
+}
+
+/**
+ * The pet /create opens when its link names none. A requested branch only ever
+ * opens a pet on that branch. Without one, mixed living and memorial pets open no
+ * pet, so the newest pet's status is never applied to a different pet's flow.
+ */
+export function pickPetForCreate<T extends BranchPetRef>(
+  pets: readonly T[],
+  branch: EntryBranch | null,
+): T | null {
+  if (branch) return pets.find((pet) => pet.lifeStatus === branch) ?? null;
+  const hasLiving = pets.some((pet) => pet.lifeStatus === "living");
+  const hasMemorial = pets.some((pet) => pet.lifeStatus === "memorial");
+  if (hasLiving && hasMemorial) return null;
+  return pets[0] ?? null;
+}
+
+/**
+ * The letter route for a pet's saved status, keeping every query value except a
+ * partner channel that names the other flow (see serviceChannelConflictsWithPet).
+ * Null when the open route already matches, or the status is not confirmed yet.
+ */
+export function letterRouteForPetStatus(
+  mode: EntryBranch,
+  lifeStatus: LifeStatus | string | null | undefined,
+  params: ServerSearchParams,
+): string | null {
+  if (lifeStatus !== "living" && lifeStatus !== "memorial") return null;
+  const channelConflict = serviceChannelConflictsWithPet(params.ch, lifeStatus);
+  if (lifeStatus === mode && !channelConflict) return null;
+  const kept = channelConflict
+    ? Object.fromEntries(Object.entries(params).filter(([key]) => key !== "ch"))
+    : params;
+  return hrefWithSearchParams(entryLetterPath(lifeStatus), kept);
+}
+
+function entryLetterPath(branch: EntryBranch): string {
+  return branch === "memorial" ? "/memorial" : "/living";
 }

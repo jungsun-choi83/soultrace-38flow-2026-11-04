@@ -2,10 +2,11 @@
 
 import { useLocale } from "@/components/locale-provider";
 import { StoryState } from "@/components/storybook/story-state";
-import { petFirstCopy } from "@/lib/pet-first-archive";
+import { petHomeHref } from "@/lib/entry-branch";
+import { petFirstCopy, type LifeStatus } from "@/lib/pet-first-archive";
 import Link from "next/link";
 
-export function DeviceLivingOnly({ petName }: { petName: string }) {
+export function DeviceLivingOnly({ petName, petId = null, lifeStatus = null }: { petName: string; petId?: string | null; lifeStatus?: LifeStatus | null }) {
   const { lang } = useLocale();
   const copy = petFirstCopy(lang);
   return (
@@ -15,7 +16,7 @@ export function DeviceLivingOnly({ petName }: { petName: string }) {
           kind="empty"
           scene="home"
           title={`${petName} · ${copy.deviceLivingOnly}`}
-          action={<Link href="/dashboard" className="st-btn st-btn-quiet">{copy.tabs.home}</Link>}
+          action={<Link href={petHomeHref(petId, lifeStatus)} className="st-btn st-btn-quiet">{copy.tabs.home}</Link>}
         />
       </main>
     </div>

@@ -2,6 +2,7 @@
 
 import { LanguageToggle } from "@/components/language-toggle";
 import { BrandMark } from "@/components/storybook/brand-mark";
+import { StoryBackArrow, WithBackLink } from "@/components/storybook/story-back";
 import { useLocale } from "@/components/locale-provider";
 import { UIUX_GARDEN_HERO } from "@/lib/uiux-art";
 import Link from "next/link";
@@ -28,9 +29,8 @@ export function StoryBrandHeader({
       ←
     </button>
   ) : backHref ? (
-    <Link href={backHref} aria-label={backLabel || t("landing.navBack")} className="inline-flex min-h-11 items-center text-lg text-[#3e6554]">
-      ←
-    </Link>
+    // backHref is this screen's fallback; a safe `back` it was opened with wins.
+    <StoryBackArrow fallback={backHref} label={backLabel || t("landing.navBack")} />
   ) : (
     <span />
   );
@@ -44,9 +44,9 @@ export function StoryBrandHeader({
       </Link>
       <div className="flex items-center justify-end gap-1">
         {settingsHref ? (
-          <Link href={settingsHref} aria-label={settingsLabel || t("landing.navBack")} className="inline-flex size-11 items-center justify-center rounded-full text-[#1e4d3a]">
+          <WithBackLink href={settingsHref} ariaLabel={settingsLabel || t("landing.navBack")} className="inline-flex size-11 items-center justify-center rounded-full text-[#1e4d3a]">
             <SettingsGearIcon />
-          </Link>
+          </WithBackLink>
         ) : null}
         <LanguageToggle tone="paper" />
       </div>

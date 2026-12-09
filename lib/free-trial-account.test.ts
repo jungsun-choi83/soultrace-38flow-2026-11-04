@@ -20,7 +20,7 @@ const accountPage = readFileSync("app/my/free-trial-results/page.tsx", "utf8");
 const persistenceServer = readFileSync("lib/free-trial-persistence-server.ts", "utf8");
 const trialFlow = readFileSync("components/free-trial-flow.tsx", "utf8");
 
-test("signup, OTP, and login return through the trial bridge to the dashboard without claiming a pet", async () => {
+test("signup, OTP, and login return through the trial bridge to an explicit story choice", async () => {
   const { newAccountProfilePath, authCallbackUrl, safeAuthConfirmationPath, continueAfterAuth } = await import("./auth-redirect.ts");
   const newAccountReturn = newAccountProfilePath("/try/save");
   assert.equal(newAccountReturn, "/try/save");
@@ -43,8 +43,8 @@ test("signup, OTP, and login return through the trial bridge to the dashboard wi
   const newUserAuth = mockedAuth({ id: OWNER_A });
   const existingUserAuth = mockedAuth({ id: OWNER_B });
   const guestAuth = mockedAuth(null);
-  assert.equal(freeTrialSaveDestination(Boolean((await newUserAuth.auth.getUser()).data.user)), "/dashboard");
-  assert.equal(freeTrialSaveDestination(Boolean((await existingUserAuth.auth.getUser()).data.user)), "/dashboard");
+  assert.equal(freeTrialSaveDestination(Boolean((await newUserAuth.auth.getUser()).data.user)), "/choose");
+  assert.equal(freeTrialSaveDestination(Boolean((await existingUserAuth.auth.getUser()).data.user)), "/choose");
   assert.equal(freeTrialSaveDestination(Boolean((await guestAuth.auth.getUser()).data.user)), FREE_TRIAL_SAVE_AUTH_PATH);
   assert.doesNotMatch(trialFlow, /petId|create.*[Pp]et/i);
 });
@@ -87,7 +87,7 @@ test("account result listing filters rows to the authenticated owner and validat
 test("trial continuation never claims or presents a result as permanently saved", () => {
   assert.match(savePage, /freeTrialSaveDestination\(Boolean\(auth && user\)\)/);
   assert.doesNotMatch(savePage, /claimDurableFreeTrial|freeTrialPersistenceEnabled|trialLedger/);
-  assert.equal(freeTrialSaveDestination(true), "/dashboard");
+  assert.equal(freeTrialSaveDestination(true), "/choose");
   assert.equal(freeTrialSaveDestination(false), FREE_TRIAL_SAVE_AUTH_PATH);
   assert.match(accountPage, /Permanent Free Trial saving is not enabled/);
   assert.match(accountPage, /No result is being reported as saved right now/);

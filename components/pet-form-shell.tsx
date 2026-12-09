@@ -2,6 +2,7 @@
 
 import { useLocale } from "@/components/locale-provider";
 import { storyTabProps } from "@/components/pet-first-home";
+import { storyHomeHref } from "@/lib/story-tabs";
 import { StoryBrandHeader } from "@/components/storybook/story-chrome";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import { type LifeStatus } from "@/lib/pet-first-archive";
@@ -27,7 +28,7 @@ export function StorybookShell({
   return (
     <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 pt-5">
-        <StoryBrandHeader backHref={backHref} />
+        <StoryBrandHeader backHref={backHref} homeHref={storyHomeHref(petId, true, lifeStatus)} />
         {creating ? (
           <header className="mt-6">
             <p className="st-eyebrow">{copy.helloLittle}</p>

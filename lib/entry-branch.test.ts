@@ -78,8 +78,8 @@ test("dashboard routing uses life_status and ignores letter history", () => {
   assert.equal(fallbackHomePath("living", livingOnly, null), "/dashboard/living?pet=live-1");
   assert.equal(fallbackHomePath("living", livingOnly, livingOnly[0]), null);
   assert.equal(fallbackHomePath("memorial", memorialOnly, null), "/dashboard/memorial?pet=memo-1");
-  assert.equal(fallbackHomePath("living", memorialOnly, null), "/dashboard/memorial?pet=memo-1");
-  assert.equal(fallbackHomePath("memorial", livingOnly, null), "/dashboard/living?pet=live-1");
+  assert.equal(fallbackHomePath("living", memorialOnly, null), null);
+  assert.equal(fallbackHomePath("memorial", livingOnly, null), null);
   assert.equal(fallbackHomePath("living", severalLiving, null), null);
   assert.equal(
     fallbackHomePath("living", [

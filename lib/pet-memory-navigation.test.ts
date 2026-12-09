@@ -9,8 +9,8 @@ test("My Pets opens a pet profile and keeps profile details separate from the Me
   const roster = read("components/pet-roster.tsx");
   const profile = read("components/pet-first-profile.tsx");
 
-  assert.match(roster, /href=\{`\/my\/pets\/\$\{pet\.petId\}`\}/);
-  assert.match(roster, /href=\{`\/my\/pets\/\$\{active\.petId\}`\}/);
+  assert.match(roster, /const profileHref = `\/my\/pets\/\$\{encodeURIComponent\(pet\.petId\)\}\?pet=/);
+  assert.match(roster, /href=\{withBack\(`\/my\/pets\/\$\{encodeURIComponent\(active\.petId\)\}\?pet=\$\{encodeURIComponent\(active\.petId\)\}`\)\}/);
   assert.match(petRoute, /PetFirstProfile/);
   assert.doesNotMatch(petRoute, /PetFirstMemory/);
   for (const expected of ["profile.petName", "profile.birthday", "profile.adoptedOn", "daysTogether", "copy.statMemories", "copy.statPhotos", "copy.statLetters", "copy.editPet", "beamSceneHref", "summary?.coverUrl"]) {
@@ -55,7 +55,7 @@ test("the pet Memories route scopes by the selected owner pet and separates Albu
   assert.match(memory, /view === "record"/);
   assert.match(memory, /view === "detail"/);
   assert.match(memory, /letterHrefForPet\(status, petId\)/);
-  assert.match(memory, /polaroidHref=\{polaroidHrefFromArchive\([\s\S]*item\.entryId[\s\S]*item\.assets\.find/);
+  assert.match(memory, /polaroidHref=\{withBack\(polaroidHrefFromArchive\([\s\S]*item\.entryId[\s\S]*item\.assets\.find/);
   assert.match(memory, /beamSceneHref\(petId/);
   assert.match(memory, /onRemove=\{selectedItem\.deletable/);
   assert.match(memory, /onPatch=\{selectedItem\.deletable/);
