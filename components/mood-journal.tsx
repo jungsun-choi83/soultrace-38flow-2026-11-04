@@ -2,6 +2,7 @@
 
 import { useLocale } from "@/components/locale-provider";
 import { storyTabProps } from "@/components/pet-first-home";
+import { storyHomeHref } from "@/lib/story-tabs";
 import { StoryBrandHeader, UiuxHero } from "@/components/storybook/story-chrome";
 import { StoryState } from "@/components/storybook/story-state";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
@@ -77,7 +78,7 @@ export function MoodJournal({ profile }: { profile: PetProfile }) {
   return (
     <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 pt-5 sm:pt-8">
-        <StoryBrandHeader backHref={memorialSpaceHref(petId)} backLabel={copy.openMemorialSpace} />
+        <StoryBrandHeader backHref={memorialSpaceHref(petId)} homeHref={storyHomeHref(petId, true, "memorial")} />
 
         <section className="st-rise mt-3">
           <UiuxHero title={copy.moodJournalTitle} body={copy.moodJournalBody} />

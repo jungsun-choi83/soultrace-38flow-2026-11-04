@@ -3,9 +3,11 @@ import { notFound, redirect } from "next/navigation";
 
 import { PetFirstMemory } from "@/components/pet-first-memory";
 import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
-import { authEntryPath } from "@/lib/auth-redirect";
+import { authEntryForPage } from "@/lib/auth-redirect";
 import { isPetFirstArchiveEnabled, isUuid, seoulToday } from "@/lib/pet-first-archive";
 import { loadPetProfile } from "@/lib/pet-first-archive-data";
+import { resolvePetRole } from "@/lib/pet-family-server";
+import { memoriesMonthHref } from "@/lib/memory-library";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
@@ -41,11 +43,16 @@ export default async function PetMemoriesPage({
 
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
-  if (!supabase || !user) redirect(authEntryPath(`/my/pets/${petId}/memories`));
+  if (!supabase || !user) redirect(authEntryForPage(`/my/pets/${petId}/memories`, query));
 
   const result = await loadPetProfile(supabase, user.id, petId);
   if (result.status === "unavailable") return <PetFirstUnavailable />;
-  if (result.status === "not_found") notFound();
+  if (result.status === "not_found") {
+    // This screen records and edits memories, so it stays the owner's. A family
+    // member opens the same pet's memories, view-only, in the Memories tab.
+    if ((await resolvePetRole(supabase, user.id, petId)) === "family") redirect(memoriesMonthHref(petId));
+    notFound();
+  }
 
   return <PetFirstMemory key={`${entryId ?? "album"}-${returnPane}-${folderKey ?? "folders"}`} profile={result.profile} today={seoulToday()} view={entryId ? "detail" : "album"} entryId={entryId} returnPane={returnPane} folderKey={folderKey} />;
 }

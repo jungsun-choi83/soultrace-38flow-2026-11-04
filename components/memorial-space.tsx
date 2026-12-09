@@ -1,7 +1,10 @@
 "use client";
 
 import { useLocale } from "@/components/locale-provider";
+import { petHomeHref } from "@/lib/entry-branch";
 import { statusLabel, storyTabProps } from "@/components/pet-first-home";
+import { storyHomeHref } from "@/lib/story-tabs";
+import { useWithBack } from "@/components/storybook/story-back";
 import { StatusPill, StoryBrandHeader, UiuxHero } from "@/components/storybook/story-chrome";
 import { StoryState } from "@/components/storybook/story-state";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
@@ -15,12 +18,14 @@ import {
   type MemoryLibraryItem,
 } from "@/lib/memory-library";
 import type { PetProfile } from "@/lib/pet-first-archive-data";
-import { GUEST_PREVIEW_PET_ID, letterPathForLifeStatus, petFirstCopy, timelineMonthKey } from "@/lib/pet-first-archive";
+import { GUEST_PREVIEW_PET_ID, letterPathForLifeStatus, petFirstCopy, timelineMonthKey, type LifeStatus } from "@/lib/pet-first-archive";
 import { fill } from "@/lib/storybook-copy";
 import Link from "next/link";
+import { settingsPagePath } from "@/lib/pet-family";
 import { useCallback, useEffect, useState } from "react";
 
 export function MemorialSpace({ profile, today }: { profile: PetProfile; today: string }) {
+  const withBack = useWithBack();
   const { lang } = useLocale();
   const copy = petFirstCopy(lang);
   const petId = profile.petId;
@@ -61,7 +66,7 @@ export function MemorialSpace({ profile, today }: { profile: PetProfile; today: 
   return (
     <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 pt-5 sm:pt-8">
-        <StoryBrandHeader backHref={`/my/pets/${petId}`} settingsHref="/settings" settingsLabel={copy.settingsTitle} />
+        <StoryBrandHeader backHref={storyHomeHref(petId, true, "memorial")} homeHref={storyHomeHref(petId, true, "memorial")} settingsHref={settingsPagePath(petId)} settingsLabel={copy.settingsTitle} />
 
         <section className="st-rise mt-3">
           <UiuxHero title={copy.memorialSpaceTitle} body={copy.memorialSpaceBody} />
@@ -76,10 +81,10 @@ export function MemorialSpace({ profile, today }: { profile: PetProfile; today: 
         </section>
 
         <nav className="mt-6 grid grid-cols-2 gap-2">
-          <QuietLink href={`/my/pets/${petId}#album`} label={copy.memorialAlbum} />
-          <QuietLink href={letterHref} label={copy.rereadLetter} />
-          <QuietLink href={polaroidHrefFromArchive(petId)} label={copy.makePolaroid} />
-          <QuietLink href={moodJournalHref(petId)} label={copy.openMoodJournal} />
+          <QuietLink href={withBack(`/my/pets/${encodeURIComponent(petId)}/memories#album`)} label={copy.memorialAlbum} />
+          <QuietLink href={withBack(letterHref)} label={copy.rereadLetter} />
+          <QuietLink href={withBack(polaroidHrefFromArchive(petId))} label={copy.makePolaroid} />
+          <QuietLink href={withBack(moodJournalHref(petId))} label={copy.openMoodJournal} />
         </nav>
 
         <section className="mt-10" aria-labelledby="memorial-photos">
@@ -111,7 +116,7 @@ export function MemorialSpace({ profile, today }: { profile: PetProfile; today: 
                   <ul className="mt-2 grid grid-cols-3 gap-2">
                     {day.items.flatMap((item) => item.assets.filter((asset) => asset.contentType.startsWith("image/")).slice(0, 3).map((asset) => (
                       <li key={asset.assetId}>
-                        <Link href={beamSceneHref(petId, item.entryId, asset.assetId)} className="block overflow-hidden rounded-[12px] bg-[#dce8ef]">
+                        <Link href={withBack(beamSceneHref(petId, item.entryId, asset.assetId))} className="block overflow-hidden rounded-[12px] bg-[#dce8ef]">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={asset.url} alt={item.title || profile.petName} className="aspect-square w-full object-contain" />
                         </Link>
@@ -128,7 +133,7 @@ export function MemorialSpace({ profile, today }: { profile: PetProfile; today: 
           <h2 className="st-headline text-xl">{copy.letterCardTitle}</h2>
           <p className="mt-2 text-sm text-[color:var(--st-text-soft)]">{copy.letterCardBody}</p>
           <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">{profile.letterCount} · {copy.statLetters}</p>
-          <Link href={letterHrefForPet("memorial", petId)} className="st-btn st-btn-quiet mt-4 w-full">{copy.togetherLetter}</Link>
+          <Link href={withBack(letterHrefForPet("memorial", petId))} className="st-btn st-btn-quiet mt-4 w-full">{copy.togetherLetter}</Link>
         </section>
 
         <section className="mt-10">
@@ -146,7 +151,7 @@ export function MemorialSpace({ profile, today }: { profile: PetProfile; today: 
           ) : (
             <p className="mt-3 text-sm text-[color:var(--st-text-soft)]">{copy.quietBody}</p>
           )}
-          <Link href={moodJournalHref(petId)} className="st-btn st-btn-sage mt-4 w-full">{copy.openMoodJournal}</Link>
+          <Link href={withBack(moodJournalHref(petId))} className="st-btn st-btn-sage mt-4 w-full">{copy.openMoodJournal}</Link>
         </section>
       </main>
       <StoryTabbar current="home" {...storyTabProps(copy, petId, true, "memorial")} />
@@ -154,7 +159,7 @@ export function MemorialSpace({ profile, today }: { profile: PetProfile; today: 
   );
 }
 
-export function MemorialSpaceClosed({ reason }: { reason: "not_memorial" | "not_found" }) {
+export function MemorialSpaceClosed({ reason, petId = null, lifeStatus = null }: { reason: "not_memorial" | "not_found"; petId?: string | null; lifeStatus?: LifeStatus | null }) {
   const { lang } = useLocale();
   const copy = petFirstCopy(lang);
   return (
@@ -164,7 +169,7 @@ export function MemorialSpaceClosed({ reason }: { reason: "not_memorial" | "not_
           kind="empty"
           scene="memorial"
           title={reason === "not_memorial" ? copy.notMemorialSpace : copy.notFound}
-          action={<Link href="/dashboard" className="st-btn st-btn-quiet">{copy.tabs.home}</Link>}
+          action={<Link href={petHomeHref(petId, lifeStatus)} className="st-btn st-btn-quiet">{copy.tabs.home}</Link>}
         />
       </main>
     </div>

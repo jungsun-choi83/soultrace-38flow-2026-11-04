@@ -3,6 +3,7 @@ import { parseServiceChannel } from "@/lib/service-channel";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ETERNAL_BEAM_ACCESS_COOKIE, verifyEternalBeamAccessSession } from "@/lib/eternal-beam-access";
+import { redirectLetterToPetStatus } from "@/lib/letter-route-guard";
 
 export const metadata: Metadata = {
   title: "무지개 다리 너머로 전하는 편지",
@@ -16,6 +17,7 @@ export default async function MemorialPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const params = await searchParams;
+  await redirectLetterToPetStatus("memorial", params);
   const initialServiceChannel = parseServiceChannel(params.ch);
   const initialPetId = typeof params.petId === "string" ? params.petId : null;
   const cookieStore = await cookies();

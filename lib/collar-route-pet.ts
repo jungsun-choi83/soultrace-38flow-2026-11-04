@@ -9,8 +9,9 @@ export async function collarStudioPet(params: ServerSearchParams) {
   if (!petId || !isUuid(petId)) return null;
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
-  if (!supabase || !user) return { petId, petName: "우리 아이" };
+  // Guests try the living Collar; a signed-in pet keeps its saved status.
+  if (!supabase || !user) return { petId, petName: "우리 아이", ownerUserId: null, lifeStatus: "living" as const };
   const result = await loadPetProfile(supabase, user.id, petId);
   if (result.status !== "ok" || result.profile.lifeStatus === "memorial") return null;
-  return { petId: result.profile.petId, petName: result.profile.petName };
+  return { petId: result.profile.petId, petName: result.profile.petName, ownerUserId: user.id, lifeStatus: result.profile.lifeStatus };
 }

@@ -5,12 +5,14 @@ import { StoryBrandHeader } from "@/components/storybook/story-chrome";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import type { HomePet } from "@/lib/pet-first-archive-data";
 import { splitCurrentAndUnclassifiedPets } from "@/lib/pet-review";
-import { storyTabProps } from "@/lib/story-tabs";
+import { storyHomeHref, storyTabProps } from "@/lib/story-tabs";
+import { useWithBack } from "@/components/storybook/story-back";
 import { petFirstCopy } from "@/lib/storybook-copy";
 import Link from "next/link";
 
 export function PetReviewRoster({ pets }: { pets: HomePet[] }) {
   const { lang } = useLocale();
+  const withBack = useWithBack();
   const tabs = petFirstCopy(lang);
   const { unclassified } = splitCurrentAndUnclassifiedPets(pets);
   const copy = lang === "en"
@@ -40,7 +42,7 @@ export function PetReviewRoster({ pets }: { pets: HomePet[] }) {
   return (
     <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 pt-5 sm:pt-8">
-        <StoryBrandHeader backHref="/my/pets" settingsHref="/settings" settingsLabel={tabs.settingsTitle} />
+        <StoryBrandHeader backHref="/my/pets" homeHref={storyHomeHref(null, true, "unspecified")} settingsHref="/settings" settingsLabel={tabs.settingsTitle} />
         <section className="st-card mt-6 px-5 py-6" aria-labelledby="pet-review-title">
           <h1 id="pet-review-title" className="st-headline text-2xl">{copy.title}</h1>
           <p className="mt-3 text-sm leading-6 text-[color:var(--st-text-soft)]">{copy.intro}</p>
@@ -54,7 +56,7 @@ export function PetReviewRoster({ pets }: { pets: HomePet[] }) {
                 <h2 className="font-semibold">{pet.petName}</h2>
                 <p className="mt-1 text-xs text-[color:var(--st-text-soft)]">{copy.id} {pet.petId.slice(-8)}</p>
                 <p className="mt-2 text-sm text-[color:var(--st-text-soft)]">{pet.letterCount ? copy.count(pet.letterCount) : copy.none}</p>
-                <Link href={`/my/pets/${encodeURIComponent(pet.petId)}/edit?focus=status`} className="st-btn st-btn-primary mt-4 w-full">
+                <Link href={withBack(`/my/pets/${encodeURIComponent(pet.petId)}/edit?focus=status`)} className="st-btn st-btn-primary mt-4 w-full">
                   {copy.action}
                 </Link>
                 <p className="mt-2 text-xs leading-5 text-[color:var(--st-text-soft)]">{copy.preserve}</p>

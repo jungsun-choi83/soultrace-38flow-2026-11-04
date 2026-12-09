@@ -1,8 +1,10 @@
 import { AuthEntry } from "@/components/auth-entry";
 import {
   authenticatedAuthDestination,
+  initialAuthMode,
   resolveAuthReturnPath,
 } from "@/lib/auth-redirect";
+import { backHrefFrom } from "@/lib/back-link";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
 import { noIndexRobots } from "@/lib/site-url";
@@ -14,6 +16,8 @@ export const metadata: Metadata = {
   description: "이메일로 Soul Trace를 이어갑니다.",
   robots: noIndexRobots,
   alternates: { canonical: "/auth" },
+  // returnTo can carry an invitation token: never pass it on as a referrer.
+  referrer: "no-referrer",
 };
 
 export default async function AuthPage({
@@ -36,8 +40,12 @@ export default async function AuthPage({
 
   const authError = Array.isArray(params.authError) ? params.authError[0] : params.authError;
   const passwordUpdated = params.passwordUpdated === "1";
-  const modeParam = Array.isArray(params.mode) ? params.mode[0] : params.mode;
-  const initialMode = modeParam === "signin" || modeParam === "signup" ? modeParam : undefined;
+  // Sign-in first (protected pages, invitations, expired sessions); a link that
+  // asks for registration (the Free Trial save) still opens it.
+  const initialMode = initialAuthMode(params.mode);
+  // The back arrow returns to the screen before the protected page, never to the
+  // page that sent the user here (that would only open sign-in again).
+  const backHref = backHrefFrom(new URL(returnTo, "https://soul-trace.invalid").search, "/", returnTo);
   const initialAuthError = authError === "verification_failed"
     ? "invalid_link"
     : authError === "claim_failed"
@@ -50,6 +58,7 @@ export default async function AuthPage({
       initialAuthError={initialAuthError}
       passwordUpdated={passwordUpdated}
       initialMode={initialMode}
+      backHref={backHref}
     />
   );
 }

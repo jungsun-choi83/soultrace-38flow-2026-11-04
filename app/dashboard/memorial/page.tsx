@@ -4,7 +4,9 @@ import { notFound, redirect } from "next/navigation";
 import { MemorialHome } from "@/components/memorial-home";
 import { fallbackHomePath, redirectForSelectedPet } from "@/lib/entry-branch";
 import { loadEntryHome } from "@/lib/load-entry-home";
-import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
+import { isPetFirstArchiveEnabled } from "@/lib/pet-first-archive";
+import { MISSING_PET_PATH, branchHomePetId, requestedPetMissing } from "@/lib/remembered-pet";
+import { readRememberedPet } from "@/lib/remembered-pet-server";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
 
@@ -26,9 +28,13 @@ export default async function MemorialDashboardPage({
   const params = await searchParams;
   const rawPet = params.pet;
   const requested = Array.isArray(rawPet) ? rawPet[0] : rawPet;
-  const selectedPetId = requested && isUuid(requested) ? requested : null;
   const home = await loadEntryHome();
-  const selected = home.pets.find((pet) => pet.petId === selectedPetId) ?? null;
+  // A pet named in the address wins; with none, the remembered pet when it belongs here.
+  const remembered = home.signedIn ? await readRememberedPet() : null;
+  // A named pet this account cannot open never becomes another pet.
+  if (home.signedIn && requestedPetMissing(home.pets, requested)) redirect(MISSING_PET_PATH);
+  const homePetId = branchHomePetId(home.pets, "memorial", requested, remembered);
+  const selected = home.pets.find((pet) => pet.petId === homePetId) ?? null;
   const jump = redirectForSelectedPet("memorial", selected) ?? fallbackHomePath("memorial", home.pets, selected);
   if (jump) redirect(jump);
 

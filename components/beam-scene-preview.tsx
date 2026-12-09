@@ -2,6 +2,8 @@
 
 import { useLocale } from "@/components/locale-provider";
 import { storyTabProps } from "@/components/pet-first-home";
+import { storyHomeHref } from "@/lib/story-tabs";
+import { useWithBack } from "@/components/storybook/story-back";
 import { StoryBrandHeader } from "@/components/storybook/story-chrome";
 import { StoryState } from "@/components/storybook/story-state";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
@@ -37,6 +39,7 @@ export function BeamScenePreview({
 }) {
   const { lang } = useLocale();
   const copy = petFirstCopy(lang);
+  const withBack = useWithBack();
   const petId = profile.petId;
   const [timeline, setTimeline] = useState<MemoryLibraryItem[]>([]);
   const [title, setTitle] = useState("");
@@ -96,7 +99,7 @@ export function BeamScenePreview({
   return (
     <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 pt-5 sm:pt-8">
-        <StoryBrandHeader backHref={`/my/pets/${petId}#album`} backLabel={copy.albumTitle} />
+        <StoryBrandHeader backHref={`/my/pets/${encodeURIComponent(petId)}/memories#album`} homeHref={storyHomeHref(petId, true, profile.lifeStatus)} />
         <header className="mt-6">
           <p className="st-eyebrow">{copy.beamSceneEyebrow}</p>
           <h1 className="st-headline mt-2 text-[1.7rem] leading-snug text-[#163e2e]">{copy.beamSceneTitle}</h1>
@@ -176,10 +179,10 @@ export function BeamScenePreview({
           <button type="button" disabled={saving || !photo} onClick={() => void saveDraft()} className="st-btn st-btn-primary w-full">
             {saving ? copy.saving : copy.beamSaveDraft}
           </button>
-          <Link href={`/beam/scenes?pet=${encodeURIComponent(petId)}&branch=${profile.lifeStatus}`} className="st-btn st-btn-quiet w-full">
+          <Link href={withBack(`/beam/scenes?pet=${encodeURIComponent(petId)}&branch=${profile.lifeStatus}`)} className="st-btn st-btn-quiet w-full">
             {lang === "en" ? "Scene library" : "장면 보관함"}
           </Link>
-          <Link href={`/beam/device-info?branch=${profile.lifeStatus}`} className="st-btn st-btn-quiet w-full">
+          <Link href={withBack(`/beam/device-info?pet=${encodeURIComponent(petId)}&branch=${profile.lifeStatus}`)} className="st-btn st-btn-quiet w-full">
             {lang === "en" ? "Device guide" : "기기 안내"}
           </Link>
           {notice ? <StoryState kind={notice === copy.saveError ? "error" : "success"} title={notice} /> : null}

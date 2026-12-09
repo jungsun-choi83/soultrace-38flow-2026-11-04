@@ -11,6 +11,13 @@ export function polaroidStatusFromLifeStatus(value: unknown): "living" | "passed
   return null;
 }
 
+/** The pet-first life status a Polaroid status belongs to, for links back to the pet's screens. */
+export function lifeStatusFromPolaroidStatus(value: unknown): "living" | "memorial" | null {
+  if (value === "living") return "living";
+  if (value === "passed") return "memorial";
+  return null;
+}
+
 export function seasonalPolaroidDraftKey(petId?: string | null): string {
   return petId
     ? `soul-trace-seasonal-polaroid-draft:pet:${petId.toLowerCase()}`

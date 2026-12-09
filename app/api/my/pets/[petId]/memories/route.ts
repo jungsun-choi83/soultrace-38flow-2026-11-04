@@ -21,6 +21,7 @@ import {
 import { backfillDerived, forgetSignedMedia, signMediaRefs } from "@/lib/memory-media-server";
 import { after } from "next/server";
 import { privateJson, requireOwnedPet } from "@/lib/pet-first-archive-server";
+import { requirePetAccess } from "@/lib/pet-family-server";
 import { persistedPolaroidOccasionId } from "@/lib/seasonal-polaroid-occasion";
 
 type AssetRow = {
@@ -60,8 +61,16 @@ export async function GET(
   { params }: { params: Promise<{ petId: string }> },
 ) {
   const { petId } = await params;
-  const access = await requireOwnedPet(petId);
+  // Owners and family members may read; every change below stays requireOwnedPet.
+  const access = await requirePetAccess(petId);
   if (!access.ok) return access.response;
+  const isOwner = access.role === "owner";
+  // Memories belong to the pet's owner. A family member reads them through the
+  // database's family read policy; letters, Polaroids and the older life archive
+  // stay the owner's only and are not read for them.
+  const ownerId = access.pet.owner_user_id;
+  const ownerOnly = <T,>(read: () => T, empty: T) => (isOwner ? read() : empty);
+  const NO_OPTIONAL_ROWS = Promise.resolve({ rows: [] as never[], errorCode: null as string | null });
 
   const searchParams = new URL(request.url).searchParams;
   const scope = parseMemoryScope(searchParams.get("scope"));
@@ -73,42 +82,42 @@ export async function GET(
   const readEntries = (select: string) => access.supabase
     .from("pet_timeline_entries")
     .select(select)
-    .eq("owner_user_id", access.user.id)
+    .eq("owner_user_id", ownerId)
     .eq("pet_id", access.pet.pet_id)
     .order("created_at", { ascending: false });
 
   const [full, legacyPhotos, legacyVideos, legacyTexts, savedLetters, polaroidsRead] = await Promise.all([
     !readTimeline || skipPetTimelineQuery() ? Promise.resolve(noRows) : readEntries(ENTRY_SELECT_FULL),
-    !readTimeline ? Promise.resolve(noRows) : access.supabase
+    !readTimeline || !isOwner ? Promise.resolve(noRows) : access.supabase
       .from("life_archive_photo_moments")
       .select("moment_id, caption, memory_date, created_at, life_archive_photos(photo_id, storage_path, photo_order, content_type)")
       .eq("owner_user_id", access.user.id)
       .eq("pet_id", access.pet.pet_id)
       .order("created_at", { ascending: false }),
-    !readTimeline ? Promise.resolve(noRows) : access.supabase
+    !readTimeline || !isOwner ? Promise.resolve(noRows) : access.supabase
       .from("life_archive_videos")
       .select("video_id, storage_path, caption, memory_date, created_at, content_type")
       .eq("owner_user_id", access.user.id)
       .eq("pet_id", access.pet.pet_id)
       .order("created_at", { ascending: false }),
-    !readTimeline ? Promise.resolve(noRows) : access.supabase
+    !readTimeline || !isOwner ? Promise.resolve(noRows) : access.supabase
       .from("life_archive_memories")
       .select("memory_id, title, story, memory_date, created_at")
       .eq("owner_user_id", access.user.id)
       .eq("pet_id", access.pet.pet_id)
       .order("created_at", { ascending: false }),
-    readOptionalMemoryRows(() => access.supabase
+    ownerOnly(() => readOptionalMemoryRows(() => access.supabase
       .from("soul_trace_submissions")
       .select("submission_id, letter_id, letter_title, generated_letter, generation_locale, created_at")
       .eq("owner_user_id", access.user.id)
       .eq("pet_id", access.pet.pet_id)
-      .order("created_at", { ascending: false })),
-    readOptionalMemoryRows(() => access.supabase
+      .order("created_at", { ascending: false })), NO_OPTIONAL_ROWS),
+    ownerOnly(() => readOptionalMemoryRows(() => access.supabase
       .from("seasonal_polaroid_results")
       .select("result_id, pet_id, pet_name, theme_id, generation_metadata, memo_line_1, memo_line_2, memo_line_3, memo_line_4, created_at")
       .eq("owner_user_id", access.user.id)
       .eq("pet_id", access.pet.pet_id)
-      .order("created_at", { ascending: false })),
+      .order("created_at", { ascending: false })), NO_OPTIONAL_ROWS),
   ]);
   const entriesResult = !full.error || full.error.code !== "42703"
     ? full
@@ -150,7 +159,8 @@ export async function GET(
     happenedOn: entry.happened_on,
     createdAt: entry.created_at,
     origin: "pet_first" as const,
-    deletable: true,
+    // Only the owner may edit or delete; a family member's screen shows no controls.
+    deletable: isOwner,
     assets: [...(entry.pet_timeline_assets ?? [])].sort((a, b) => a.asset_order - b.asset_order) as SignableAsset[],
   }));
   const rawLegacy = [
@@ -242,7 +252,7 @@ export async function GET(
     }
     : undefined;
   logSigningFailures(failedAssetSigningCount);
-  if (missingThumbnails.length || missingDisplays.length) {
+  if (isOwner && (missingThumbnails.length || missingDisplays.length)) {
     // Older uploads get their smaller copies after this response, a few at a time.
     after(() => backfillDerived(access.supabase, missingDerivedItems({ thumb: missingThumbnails, display: missingDisplays })));
   }

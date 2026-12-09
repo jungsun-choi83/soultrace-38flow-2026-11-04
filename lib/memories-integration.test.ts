@@ -50,7 +50,7 @@ test("editable memory details save story text through the owner and pet scoped p
 
 test("the Memory Polaroid handoff uses an owner-checked private image response and keeps picker fallback", () => {
   assert.match(memoriesArchive, /polaroidHrefFromArchive\(pet\.petId, selected\.item\.entryId, selected\.assetId\)/);
-  assert.match(petMemory, /polaroidHref=\{polaroidHrefFromArchive\([\s\S]*item\.entryId[\s\S]*item\.assets\.find\(\(asset\) => asset\.contentType\.startsWith\("image\/"\)\)\?\.assetId/);
+  assert.match(petMemory, /polaroidHref=\{withBack\(polaroidHrefFromArchive\([\s\S]*item\.entryId[\s\S]*item\.assets\.find\(\(asset\) => asset\.contentType\.startsWith\("image\/"\)\)\?\.assetId/);
   assert.match(polaroidMemoryPhotoRoute, /requireOwnedPet\(petId\)/);
   assert.match(polaroidMemoryPhotoRoute, /isMissingRelationError\(entryError\.code\)/);
   assert.match(polaroidMemoryPhotoRoute, /\.eq\("owner_user_id", access\.user\.id\)[\s\S]*\.eq\("pet_id", access\.pet\.pet_id\)/);

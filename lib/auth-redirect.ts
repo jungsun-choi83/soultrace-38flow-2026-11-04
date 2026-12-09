@@ -1,6 +1,7 @@
 import { isPetFirstArchiveEnabled } from "./pet-first-archive.ts";
-import type { ServerSearchParams } from "./search-params.ts";
+import { hrefWithSearchParams, type ServerSearchParams } from "./search-params.ts";
 import { normalizeAuthLocale } from "./passwordless-auth.ts";
+import { serviceChannelConflictsWithPet } from "./service-channel.ts";
 
 const INTERNAL_ORIGIN = "https://soul-trace.invalid";
 
@@ -36,6 +37,25 @@ export function authEntryPath(returnTo: string, mode?: "signin" | "signup"): str
   return `/auth?${params.toString()}`;
 }
 
+/**
+ * Sign-in for a protected page that was opened signed out (or whose session
+ * expired): returns to the very same address, with its own query (`pet`, `back`,
+ * `status`, `continueTo`, …) kept as given, so nothing is lost or swapped.
+ */
+export function authEntryForPage(
+  pathname: string,
+  params: ServerSearchParams,
+  mode?: "signin" | "signup",
+): string {
+  return authEntryPath(hrefWithSearchParams(pathname, params), mode);
+}
+
+/** The screen sign-in opens in: sign-in, unless a link asks for registration. */
+export function initialAuthMode(value: string | string[] | undefined): "signin" | "signup" {
+  const mode = Array.isArray(value) ? value[0] : value;
+  return mode === "signup" ? "signup" : "signin";
+}
+
 export function continueAfterAuth(returnTo: string): string {
   const destination = safeAuthReturnPath(returnTo);
   if (!isPetFirstArchiveEnabled()) return destination;
@@ -51,6 +71,11 @@ export function newAccountProfilePath(returnTo: string): string {
   // Free Trial saving resumes its own guest result after signup; it does not
   // create a normal Pet Roster profile as part of account confirmation.
   if (["/try/save", "/my/free-trial-results"].includes(parsed.pathname)) {
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  }
+  // A family invitation joins someone else's pet: the new account goes straight
+  // back to the invitation, never to "add a pet" or the Living/Memorial choice.
+  if (parsed.pathname === "/family/join") {
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   }
   if (parsed.pathname === "/memories" && parsed.searchParams.get("pet")) {
@@ -76,14 +101,34 @@ export function newAccountProfilePath(returnTo: string): string {
   return "/my/pets/new";
 }
 
-/** Resume a newly registered user's selected create flow using their new canonical Pet ID. */
-export function petCreationContinuePath(returnTo: string | null | undefined, petId: string): string | null {
+/**
+ * Resume a newly registered user's selected create flow using their new canonical Pet ID.
+ * The status saved on the profile, not the link the user started from, picks the
+ * living or memorial flow. A partner channel (`ch`) that names the other flow is
+ * dropped, keeping the partner code, as on the letter routes themselves.
+ */
+export function petCreationContinuePath(
+  returnTo: string | null | undefined,
+  petId: string,
+  lifeStatus?: string | null,
+): string | null {
   const destination = safeAuthReturnPath(returnTo, "/dashboard");
   const parsed = new URL(destination, INTERNAL_ORIGIN);
   if (!["/living", "/memorial", "/polaroid"].includes(parsed.pathname)) return null;
   parsed.searchParams.delete("pet");
   parsed.searchParams.delete("petId");
   parsed.searchParams.set("petId", petId);
+  const status = lifeStatus === "living" || lifeStatus === "memorial" ? lifeStatus : null;
+  if (status && parsed.pathname === "/polaroid") {
+    if (parsed.searchParams.has("branch")) parsed.searchParams.set("branch", status);
+  } else if (status) {
+    // A single valid `ch` that agrees with the status already names this route.
+    const channels = parsed.searchParams.getAll("ch");
+    if (serviceChannelConflictsWithPet(channels.length === 1 ? channels[0] : null, status)) {
+      parsed.searchParams.delete("ch");
+    }
+    parsed.pathname = `/${status}`;
+  }
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 

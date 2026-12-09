@@ -1,7 +1,11 @@
 "use client";
 
 import { useLocale } from "@/components/locale-provider";
+import { BackFromUrlLink, previousEntryPath, returnToEntryThenReplace, useHereHref, useWithBack } from "@/components/storybook/story-back";
+import { backHrefFrom, backNavigationMode, collarUseHref, VIEWER_PHOTO_PARAM, viewerPhotoHref } from "@/lib/back-link";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
+import { PetContextSelector } from "@/components/pet-context-selector";
+import { authEntryPath } from "@/lib/auth-redirect";
 import { entryHomePath } from "@/lib/entry-branch";
 import {
   beamSceneHref,
@@ -10,6 +14,7 @@ import {
   memoriesCategoryHref,
   memoriesHref,
   memoriesMonthHref,
+  letterHrefForPet,
   type MemoryFolderCategory,
   polaroidHrefFromArchive,
   polaroidLibraryItems,
@@ -17,12 +22,13 @@ import {
   type SavedPolaroidMemory,
 } from "@/lib/memory-library";
 import { fetchMyPolaroids, myPolaroidImageUrl } from "@/lib/my-polaroids-client";
-import { seoulToday, type LifeStatus } from "@/lib/pet-first-archive";
+import { isUuid, seoulToday, type LifeStatus } from "@/lib/pet-first-archive";
 import { POSE_ART } from "@/lib/pose-art";
 import { petFirstCopy } from "@/lib/storybook-copy";
 import { storyTabProps } from "@/lib/story-tabs";
 import { captureVideoPoster } from "@/lib/video-poster-client";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 
 export type MemoriesPet = {
@@ -33,6 +39,8 @@ export type MemoriesPet = {
   avatarUrl: string | null;
   /** Full-resolution original, for the full-bleed hero background. */
   heroUrl?: string | null;
+  /** "family" for a pet shared with the viewer: memories are view-only. */
+  access?: "owner" | "family";
 };
 
 type JourneyLetter = {
@@ -49,6 +57,35 @@ const CATEGORY_ORDER: MemoryFolderCategory[] = ["photo", "video", "polaroid", "l
 const CATEGORY_LABEL = {
   ko: { photo: "사진", video: "영상", polaroid: "폴라로이드", letter: "편지" },
   en: { photo: "Photos", video: "Videos", polaroid: "Polaroids", letter: "Letters" },
+} as const;
+
+const PHOTO_VIEWER_COPY = {
+  ko: {
+    photos: "사진",
+    close: "사진 뷰어 닫기",
+    previous: "이전 사진",
+    next: "다음 사진",
+    favoriteAdd: "즐겨찾기 추가",
+    favoriteRemove: "즐겨찾기 해제",
+    delete: "기록 삭제",
+    polaroid: "폴라로이드",
+    letter: "AI 편지",
+    beam: "Beam",
+    collar: "목걸이에 사용",
+  },
+  en: {
+    photos: "Photos",
+    close: "Close photo viewer",
+    previous: "Previous photo",
+    next: "Next photo",
+    favoriteAdd: "Add to favorites",
+    favoriteRemove: "Remove from favorites",
+    delete: "Delete memory",
+    polaroid: "Polaroid",
+    letter: "AI Letter",
+    beam: "Beam",
+    collar: "Use on Collar",
+  },
 } as const;
 
 type MediaHit = {
@@ -200,19 +237,23 @@ export function MemoriesArchive({
   const { lang } = useLocale();
   const copy = petFirstCopy(lang);
   const pet = pets.find((item) => item.petId === selectedPetId) ?? null;
+  // Adding, favoriting, deleting and making Polaroids/Beam scenes are the owner's.
+  const canEdit = access === "owner" && pet?.access !== "family";
   const [items, setItems] = useState<MemoryLibraryItem[]>([]);
   const [letters, setLetters] = useState<JourneyLetter[]>([]);
   const [summary, setSummary] = useState<FolderSummary | null>(null);
   const [loading, setLoading] = useState(access === "owner");
   const [loadError, setLoadError] = useState<"login" | "unavailable" | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [selected, setSelected] = useState<MediaHit | null>(null);
   const [localPreview, setLocalPreview] = useState<{ url: string; kind: "image" | "video" } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [importDraft, setImportDraft] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const requestRef = useRef(0);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const viewerCloseRef = useRef<HTMLButtonElement>(null);
+  const viewerReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const scope = memoryScopeFor(view, category);
   const load = useCallback(async () => {
@@ -232,7 +273,6 @@ export function MemoriesArchive({
       // The Polaroid and Letter folders use the same Polaroids and letters the folder index loaded.
       ?? (scope === "meta" ? memoriesCache.views.get(`${petId}:summary`) ?? null : null);
     setLoadError(null);
-    setSelected(null);
     if (cached) {
       setItems(cached.items);
       setLetters(cached.letters);
@@ -290,11 +330,19 @@ export function MemoriesArchive({
   }, [localPreview]);
 
   useEffect(() => {
-    setSelected(null);
-    setImportDraft(false);
-    setPendingHref(null);
+    const timer = window.setTimeout(() => {
+      setImportDraft(false);
+      setPendingHref(null);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [category, pet?.petId]);
 
+  // The open photo is part of the address (`photo=`), so browser back closes the
+  // viewer first, and coming back from Polaroid, Letter or Beam reopens it.
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const here = useHereHref();
+  const viewerPhotoId = searchParams.get(VIEWER_PHOTO_PARAM);
   const media = items
     .filter((item) => !isMoodJournalItem(item))
     .flatMap((item) => item.assets
@@ -308,6 +356,60 @@ export function MemoriesArchive({
         kind: asset.contentType.startsWith("video/") ? "video" as const : "image" as const,
       })));
   const visible = favoritesOnly ? media.filter((hit) => hit.item.favorite) : media;
+  const selected: MediaHit | null = viewerPhotoId ? visible.find((hit) => hit.assetId === viewerPhotoId) ?? null : null;
+
+  // A photo named in the address that is no longer here (deleted, or another
+  // folder) closes quietly instead of leaving a dead entry.
+  useEffect(() => {
+    if (!viewerPhotoId || loading || loadError || selected) return;
+    window.history.replaceState(null, "", viewerPhotoHref(window.location.href, null));
+  }, [viewerPhotoId, loading, loadError, selected]);
+
+  const viewerOpen = selected !== null;
+  useEffect(() => {
+    if (!viewerOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const frame = window.requestAnimationFrame(() => viewerCloseRef.current?.focus({ preventScroll: true }));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [viewerOpen]);
+
+  const viewerIndex = selected ? visible.findIndex((hit) => hit.assetId === selected.assetId) : -1;
+  const viewerCopy = PHOTO_VIEWER_COPY[lang === "en" ? "en" : "ko"];
+  const viewerActions: Array<{ kind: "polaroid" | "letter" | "beam" | "collar"; href: string; label: string; collarReturn?: boolean }> = [];
+  // Polaroid, Letter and Beam come back to this photo, open in the viewer.
+  const withBack = useWithBack();
+
+  if (selected && pet && canEdit && selected.kind === "image") {
+    if (selected.item.origin !== "polaroid") {
+      viewerActions.push({
+        kind: "polaroid",
+        href: withBack(polaroidHrefFromArchive(pet.petId, selected.item.entryId, selected.assetId)),
+        label: viewerCopy.polaroid,
+      });
+    }
+    viewerActions.push({
+      kind: "letter",
+      href: withBack(letterHrefForPet(pet.lifeStatus, pet.petId)),
+      label: viewerCopy.letter,
+    });
+    if (selected.item.origin !== "polaroid") {
+      viewerActions.push({
+        kind: "beam",
+        href: withBack(beamSceneHref(pet.petId, selected.item.entryId, selected.assetId)),
+        label: viewerCopy.beam,
+      });
+    }
+    if (pet.lifeStatus === "living" && selected.item.origin !== "polaroid" && isUuid(selected.item.entryId) && isUuid(selected.assetId)) {
+      // From the Collar's "choose from archive": back to that Collar screen with the photo.
+      // From the normal gallery: a new Face page whose back returns to this viewer.
+      const use = collarUseHref(pet.petId, { entryId: selected.item.entryId, assetId: selected.assetId }, { params: searchParams, here });
+      viewerActions.push({ kind: "collar", href: use.href, label: viewerCopy.collar, collarReturn: use.mode === "replace" });
+    }
+  }
   const folderView = view === "months";
   const homeBranch = pet?.lifeStatus === "memorial" || (branch === "memorial" && pet?.lifeStatus !== "living") ? "memorial" : "living";
   const homeHref = entryHomePath(homeBranch, homeBranch === "memorial" && pet?.lifeStatus === "living" ? null : pet?.petId ?? null);
@@ -323,6 +425,44 @@ export function MemoriesArchive({
     if (!importDraft) return;
     event.preventDefault();
     setPendingHref(href);
+  }
+
+  function openViewer(hit: MediaHit) {
+    const activeElement = document.activeElement;
+    viewerReturnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
+    // A history entry of its own: browser back closes the viewer before leaving the gallery.
+    window.history.pushState(null, "", viewerPhotoHref(window.location.href, hit.assetId));
+  }
+
+  function closeViewer() {
+    const closedId = selected?.assetId ?? null;
+    const galleryHref = viewerPhotoHref(window.location.href, null);
+    // Step back when the entry before is this gallery (opened here); otherwise
+    // (reopened from a link) close in place, so back never reopens it.
+    if (backNavigationMode(galleryHref, previousEntryPath()) === "history") window.history.back();
+    else window.history.replaceState(null, "", galleryHref);
+    window.requestAnimationFrame(() => {
+      // The gallery keeps its place; a viewer reopened from a link returns to its own tile.
+      const tile = viewerReturnFocusRef.current
+        ?? (closedId ? document.querySelector<HTMLElement>(`[data-asset-id="${CSS.escape(closedId)}"]`) : null);
+      tile?.focus({ preventScroll: viewerReturnFocusRef.current !== null });
+      viewerReturnFocusRef.current = null;
+    });
+  }
+
+  function moveViewer(offset: -1 | 1) {
+    const next = viewerIndex + offset;
+    // Moving between photos stays one entry: back still closes the viewer at once.
+    if (next >= 0 && next < visible.length) window.history.replaceState(null, "", viewerPhotoHref(window.location.href, visible[next].assetId));
+  }
+
+  function applyOnCollar(event: MouseEvent<HTMLAnchorElement>, href: string) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    // Back to the Collar screen that opened this gallery, which now shows the photo;
+    // the gallery and viewer drop out of the way back.
+    const collarScreen = backHrefFrom(searchParams, href);
+    void returnToEntryThenReplace(collarScreen, href, (next) => router.replace(next));
   }
 
   async function savePhoto(event: FormEvent<HTMLFormElement>) {
@@ -341,7 +481,6 @@ export function MemoriesArchive({
       return;
     }
     form.reset();
-    setSelected(null);
     setImportDraft(false);
     forgetPetMemories(pet.petId);
     await load();
@@ -377,7 +516,6 @@ export function MemoriesArchive({
       return;
     }
     form.reset();
-    setSelected(null);
     setImportDraft(false);
     forgetPetMemories(pet.petId);
     await load();
@@ -397,9 +535,6 @@ export function MemoriesArchive({
     }
     forgetPetMemories(pet.petId);
     setItems((current) => current.map((item) => (item.entryId === hit.item.entryId ? { ...item, favorite } : item)));
-    setSelected((current) => current && current.item.entryId === hit.item.entryId
-      ? { ...current, item: { ...current.item, favorite } }
-      : current);
   }
 
   async function remove(hit: MediaHit) {
@@ -416,7 +551,7 @@ export function MemoriesArchive({
     }
     forgetPetMemories(pet.petId);
     setItems((current) => current.filter((item) => item.entryId !== hit.item.entryId));
-    setSelected(null);
+    if (selected) closeViewer();
   }
 
   const showLandingHero = !folderView && (access === "guest" || (access === "owner" && !pet));
@@ -449,6 +584,7 @@ export function MemoriesArchive({
         />
       ) : (
       <main className={`min-h-0 w-full flex-1 overflow-y-auto pb-8 pt-5 ${folderView ? "mx-0 max-w-none px-0" : "mx-auto max-w-[430px] px-4"}`}>
+        {pet ? <div className={folderView ? "mx-auto max-w-[430px] px-4" : ""}><PetContextSelector pets={pets} selectedPetId={pet.petId} statusLabels={{ living: lang === "en" ? "Living with me" : "곁에 있어요", memorial: lang === "en" ? "In memory" : "추억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage all pets" : "모든 아이 관리"} manageHref={`/my/pets?pet=${encodeURIComponent(pet.petId)}`} hrefFor={(item) => petArchiveHref(item.petId)} onNavigate={openPet} /> </div> : null}
         {folderView ? (
           <MonthFolders
             lang={folderLang}
@@ -461,39 +597,19 @@ export function MemoriesArchive({
             letters={letters}
             summary={summary}
             loading={loading}
-            pets={pets}
-            selectedPetId={pet?.petId ?? null}
-            onOpen={setSelected}
-            onSwitchPet={openPet}
+            onOpen={openViewer}
+            canAdd={canEdit}
             pendingHref={pendingHref}
             onStay={() => setPendingHref(null)}
           />
         ) : null}
 
         {folderView ? null : <header className="flex items-center gap-3">
-          {pet?.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={pet.avatarUrl} alt="" className="size-14 shrink-0 rounded-full object-cover" />
-          ) : null}
           <div className="min-w-0">
             <h1 className="st-headline text-[1.7rem] font-semibold leading-snug text-[#1e4d3a]">우리아이의 여정</h1>
-            {pet ? <p className="mt-1 truncate text-sm font-medium text-[#1e4d3a]">{pet.petName}{pet.species ? ` · ${pet.species}` : ""}</p> : null}
           </div>
         </header>}
 
-        {!folderView && pets.length > 1 ? (
-          <ul className="mt-4 flex gap-2 overflow-x-auto">
-            {pets.map((item) => (
-              <li key={item.petId}>
-                <Link href={petArchiveHref(item.petId)} onClick={(event) => openPet(event, petArchiveHref(item.petId))} aria-current={item.petId === pet?.petId ? "true" : undefined} className="inline-flex min-h-11 max-w-[16rem] items-center gap-2 rounded-full border border-[#1a332c] bg-[#e6dcce] px-3 text-sm font-semibold text-[#1e4d3a]">
-                  <PetChipFace pet={item} />
-                  <span className="min-w-0 truncate">{item.petName}</span>
-                  {item.species ? <span className="shrink-0 text-xs font-medium text-[#3e6274]">{item.species}</span> : null}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : null}
         {!folderView && pendingHref ? (
           <DraftSwitch href={pendingHref} lang={lang} onStay={() => setPendingHref(null)} />
         ) : null}
@@ -502,7 +618,7 @@ export function MemoriesArchive({
           <p className="mt-5 px-1 text-sm leading-6 text-[#1e4d3a]">이 환경에서는 계정 저장이 아직 준비되지 않았어요. 사진은 서버에 올리지 않아요.</p>
         ) : null}
 
-        {!folderView && access === "owner" && pet ? (
+        {!folderView && canEdit && pet ? (
           <MediaImportForms
             id="import"
             saving={saving}
@@ -514,7 +630,8 @@ export function MemoriesArchive({
           />
         ) : null}
         {!folderView && loadError === "login" ? (
-          <Link href={homeHref} className="st-btn st-btn-forest mt-4 w-full">홈으로</Link>
+          // The session ended while this screen was open: sign in again and come back here.
+          <Link href={authEntryPath(here)} className="st-btn st-btn-forest mt-4 w-full">다시 로그인</Link>
         ) : null}
         {!folderView && loadError === "unavailable" ? <p className="mt-4 text-sm leading-6 text-[#1e4d3a]">이 환경에서는 계정 저장이 아직 준비되지 않았어요.</p> : null}
 
@@ -532,35 +649,96 @@ export function MemoriesArchive({
           <p data-testid="memories-empty" className="mt-6 text-sm leading-6 text-[#1e4d3a]">즐겨찾기한 기록이 아직 없어요.</p>
         ) : null}
 
-        {selected && pet && (!folderView || category) ? (
-          <section aria-label="기록 상세" className="mt-6 overflow-hidden">
-            {selected.kind === "video" ? (
-              <video src={selected.url} poster={selected.posterUrl} controls playsInline preload="metadata" className="aspect-square w-full bg-[#1d1916] object-contain" />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={selected.url} alt={selected.item.title || pet.petName} className={selected.item.origin === "polaroid" ? "w-full bg-[#f6ebe3] object-contain" : "aspect-square w-full object-cover bg-[#dce8ef]"} />
-            )}
-            <div className={folderView ? "px-4" : ""}>
-              <p className="mt-3 text-sm text-[#1e4d3a]">{selected.item.happenedOn || selected.item.createdAt.slice(0, 10)}{selected.kind === "video" ? " · 동영상" : ""}{selected.item.origin === "polaroid" ? " · 폴라로이드" : ""}{selected.item.favorite ? " · 즐겨찾기" : ""}</p>
-              <div className="mt-3 grid gap-2">
-                {selected.item.origin === "polaroid" ? null : (
-                  <button type="button" onClick={() => void toggleFavorite(selected)} className="st-btn st-btn-quiet w-full">{selected.item.favorite ? "즐겨찾기 해제" : "즐겨찾기"}</button>
-                )}
-                {selected.kind === "image" && selected.item.origin !== "polaroid" ? (
-                  <>
-                    <Link href={polaroidHrefFromArchive(pet.petId, selected.item.entryId, selected.assetId)} className="st-btn st-btn-forest w-full">폴라로이드 만들기</Link>
-                    <Link href={beamSceneHref(pet.petId, selected.item.entryId, selected.assetId)} className="st-btn st-btn-quiet w-full">Beam 장면 미리보기</Link>
-                  </>
-                ) : null}
-                {selected.item.deletable ? <button type="button" onClick={() => void remove(selected)} className="st-btn st-btn-quiet w-full">삭제</button> : null}
-                <button type="button" onClick={() => setSelected(null)} className="min-h-11 text-sm text-[#1e4d3a]">닫기</button>
-              </div>
-            </div>
-          </section>
-        ) : null}
       </main>
       )}
       <StoryTabbar current="memories" {...storyTabProps(copy, pet?.petId ?? null, access === "owner", pet?.lifeStatus === "living" || pet?.lifeStatus === "memorial" ? pet.lifeStatus : homeBranch)} />
+      {selected && pet ? (
+        <div
+          ref={viewerRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${pet.petName} · ${viewerCopy.photos}`}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              closeViewer();
+              return;
+            }
+            if (selected.kind === "image" && event.key === "ArrowLeft" && viewerIndex > 0) {
+              event.preventDefault();
+              moveViewer(-1);
+              return;
+            }
+            if (selected.kind === "image" && event.key === "ArrowRight" && viewerIndex < visible.length - 1) {
+              event.preventDefault();
+              moveViewer(1);
+              return;
+            }
+            if (event.key === "Tab") {
+              const focusable = viewerRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], video[controls]");
+              if (!focusable?.length) return;
+              const first = focusable[0];
+              const last = focusable[focusable.length - 1];
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+              }
+            }
+          }}
+          className="fixed inset-0 z-[300] flex flex-col items-center bg-[#151a17] text-[#f7f5ef]"
+          data-testid="memory-photo-viewer"
+        >
+          <header className="flex w-full max-w-[610px] items-center gap-3 px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-[18px] sm:py-3.5">
+            <button ref={viewerCloseRef} type="button" onClick={closeViewer} aria-label={viewerCopy.close} className="flex size-10 shrink-0 items-center justify-center rounded-full text-2xl leading-none text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d4e4b9]">×</button>
+            <div className="min-w-0 flex-1 text-center">
+              <h2 className="truncate text-sm font-medium">{pet.petName} · {viewerCopy.photos}</h2>
+              <p className="truncate text-xs text-white/65">{viewerIndex >= 0 ? `${viewerIndex + 1} / ${visible.length}` : ""}{selected.item.happenedOn || selected.item.createdAt ? ` · ${selected.item.happenedOn || selected.item.createdAt.slice(0, 10)}` : ""}</p>
+            </div>
+            {canEdit && selected.item.origin !== "polaroid" ? (
+              <button type="button" aria-label={selected.item.favorite ? viewerCopy.favoriteRemove : viewerCopy.favoriteAdd} aria-pressed={selected.item.favorite} onClick={() => void toggleFavorite(selected)} className="flex size-10 shrink-0 items-center justify-center rounded-full text-white/85 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d4e4b9]">
+                <ViewerFavoriteIcon active={selected.item.favorite} />
+              </button>
+            ) : canEdit && selected.item.deletable ? <span className="size-10 shrink-0" aria-hidden="true" /> : null}
+            {canEdit && selected.item.deletable ? (
+              <button type="button" aria-label={viewerCopy.delete} onClick={() => void remove(selected)} className="flex size-10 shrink-0 items-center justify-center rounded-full text-white/85 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d4e4b9]">
+                <ViewerDeleteIcon />
+              </button>
+            ) : null}
+          </header>
+
+          <div className="relative flex min-h-0 w-full max-w-[850px] flex-1 items-center justify-center overflow-hidden px-3 py-1 sm:px-5">
+            {selected.kind === "video" ? (
+              <video src={selected.url} poster={selected.posterUrl} controls playsInline preload="metadata" className="max-h-full max-w-full object-contain" />
+            ) : (
+              // Signed storage URLs are outside the image optimizer allowlist. The full display URL is only mounted when the viewer opens.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={selected.url} alt={selected.item.title || pet.petName} className="h-full w-full object-contain" />
+            )}
+            {selected.kind === "image" && viewerIndex > 0 ? (
+              <button type="button" onClick={() => moveViewer(-1)} aria-label={viewerCopy.previous} className="absolute left-3 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-2xl text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d4e4b9]">‹</button>
+            ) : null}
+            {selected.kind === "image" && viewerIndex >= 0 && viewerIndex < visible.length - 1 ? (
+              <button type="button" onClick={() => moveViewer(1)} aria-label={viewerCopy.next} className="absolute right-3 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-2xl text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d4e4b9]">›</button>
+            ) : null}
+          </div>
+
+          {viewerActions.length ? (
+            <footer className="w-full max-w-[680px] border-t border-white/15 bg-[#151a17] px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 sm:pt-3">
+              <nav aria-label={lang === "en" ? "Photo actions" : "사진 작업"} className="grid gap-1" style={{ gridTemplateColumns: `repeat(${viewerActions.length}, minmax(0, 1fr))` }}>
+                {viewerActions.map((action) => (
+                  <Link key={action.kind} href={action.href} onClick={action.collarReturn ? (event) => applyOnCollar(event, action.href) : undefined} className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2 text-center text-white/90 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d4e4b9]">
+                    <ViewerActionIcon kind={action.kind} />
+                    <span className="max-w-full truncate text-[11px] leading-tight">{action.label}</span>
+                  </Link>
+                ))}
+              </nav>
+            </footer>
+          ) : <div className="h-[max(1rem,env(safe-area-inset-bottom))] shrink-0" />}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -852,14 +1030,13 @@ function MonthFolders({
   letters,
   summary,
   loading,
-  pets,
-  selectedPetId,
   onOpen,
-  onSwitchPet,
+  canAdd = true,
   pendingHref,
   onStay,
 }: {
   lang: "ko" | "en";
+  canAdd?: boolean;
   media: MediaHit[];
   petId: string | null;
   petName: string;
@@ -869,10 +1046,7 @@ function MonthFolders({
   letters: JourneyLetter[];
   summary: FolderSummary | null;
   loading: boolean;
-  pets: MemoriesPet[];
-  selectedPetId: string | null;
   onOpen: (hit: MediaHit) => void;
-  onSwitchPet: (event: MouseEvent<HTMLAnchorElement>, href: string) => void;
   pendingHref: string | null;
   onStay: () => void;
 }) {
@@ -887,23 +1061,21 @@ function MonthFolders({
     return (
       <section data-testid="memory-category" className="mx-auto grid w-full max-w-[430px] gap-4">
         <div className="flex items-start gap-3 px-4">
-          <Link href={memoriesMonthHref(petId, null, branch)} aria-label={copy.back} className="inline-flex size-11 shrink-0 items-center justify-center text-[#1e4d3a]">
+          <BackFromUrlLink fallback={memoriesMonthHref(petId, null, branch)} ariaLabel={copy.back} className="inline-flex size-11 shrink-0 items-center justify-center text-[#1e4d3a]">
             <BackIcon />
-          </Link>
+          </BackFromUrlLink>
           <div className="min-w-0 pt-0.5">
             <p className="text-sm font-medium text-[#3e6274]">{lang === "ko" ? "월별" : "By month"}</p>
             <h1 className="mt-1 text-[1.55rem] font-semibold leading-tight text-[#1e4d3a]">{labels[category]}</h1>
-            {petName ? <p className="mt-1 truncate text-sm font-medium text-[#1e4d3a]">{petName}</p> : null}
             <p className="mt-2 text-sm text-[#1e4d3a]">{loading ? copy.loading : count === 0 ? copy.emptyFolder : copy.count(count)}</p>
           </div>
         </div>
-        {pets.length > 1 ? <PetSwitchList pets={pets} selectedPetId={selectedPetId} hrefFor={(nextPetId) => memoriesCategoryHref(nextPetId, category, branch)} onSwitchPet={onSwitchPet} /> : null}
         {pendingHref ? <div className="px-4"><DraftSwitch href={pendingHref} lang={lang} onStay={onStay} /></div> : null}
         {loading ? <p className="px-4 text-sm text-[#1e4d3a]">{copy.loading}</p> : null}
         {!loading && count === 0 ? (
           <div className="px-4">
             <p className="text-sm leading-6 text-[#1e4d3a]">{category === "letter" ? (lang === "ko" ? "아직 편지가 없어요." : "No letters yet.") : category === "polaroid" ? (lang === "ko" ? "아직 폴라로이드가 없어요." : "No polaroids yet.") : copy.emptyOpen}</p>
-            {category === "photo" || category === "video" ? (
+            {canAdd && (category === "photo" || category === "video") ? (
               <Link href={memoriesHref(petId, branch)} className="st-btn st-btn-forest mt-3 w-full">{copy.importLabel}</Link>
             ) : null}
           </div>
@@ -919,7 +1091,7 @@ function MonthFolders({
                     <ul className="mt-2 grid grid-cols-3 gap-1">
                       {categoryHits.filter((hit) => day.items.some((item) => item.entryId === hit.item.entryId)).map((hit) => (
                         <li key={hit.assetId}>
-                          <button type="button" onClick={() => onOpen(hit)} className="relative block w-full overflow-hidden bg-[#f4f0e8]">
+                          <button type="button" aria-haspopup="dialog" data-asset-id={hit.assetId} onClick={() => onOpen(hit)} className="relative block w-full overflow-hidden bg-[#f4f0e8] focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#55603a]">
                             <MediaThumb hit={hit} alt={hit.item.title || petName} />
                           </button>
                         </li>
@@ -960,9 +1132,7 @@ function MonthFolders({
         <h1 className="st-headline mt-3 text-[1.7rem] font-semibold text-[#1e4d3a]">
           {lang === "ko" ? "추억" : "Memories"}
         </h1>
-        {petName ? <p className="mt-2 text-sm text-[#1e4d3a]">{petName}</p> : null}
       </header>
-      {pets.length > 1 ? <PetSwitchList pets={pets} selectedPetId={selectedPetId} hrefFor={(nextPetId) => memoriesMonthHref(nextPetId, null, branch)} onSwitchPet={onSwitchPet} /> : null}
       {pendingHref ? <div className="px-4"><DraftSwitch href={pendingHref} lang={lang} onStay={onStay} /></div> : null}
       {loading ? <p className="mt-6 px-4 text-sm text-[#1e4d3a]">{copy.loading}</p> : (
         <CategoryFolderGrid petId={petId} branch={branch} lang={lang} hits={media} letters={letters} summary={summary} className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 px-4" />
@@ -971,47 +1141,6 @@ function MonthFolders({
   );
 }
 
-function PetSwitchList({
-  pets,
-  selectedPetId,
-  hrefFor,
-  onSwitchPet,
-}: {
-  pets: MemoriesPet[];
-  selectedPetId: string | null;
-  hrefFor: (petId: string) => string;
-  onSwitchPet: (event: MouseEvent<HTMLAnchorElement>, href: string) => void;
-}) {
-  return (
-    <ul className="mt-4 flex gap-2 overflow-x-auto px-4">
-      {pets.map((item) => {
-        const href = hrefFor(item.petId);
-        return (
-          <li key={item.petId}>
-            <Link href={href} onClick={(event) => onSwitchPet(event, href)} aria-current={item.petId === selectedPetId ? "true" : undefined} className="inline-flex min-h-11 max-w-[16rem] items-center gap-2 text-sm font-semibold text-[#1e4d3a]">
-              <PetChipFace pet={item} />
-              <span className="min-w-0 truncate">{item.petName}</span>
-              {item.species ? <span className="shrink-0 text-xs font-medium text-[#3e6274]">{item.species}</span> : null}
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function PetChipFace({ pet }: { pet: MemoriesPet }) {
-  if (pet.avatarUrl) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={pet.avatarUrl} alt="" className="size-8 shrink-0 rounded-full object-cover" />
-    );
-  }
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={POSE_ART.shibaSpring} alt="" className="size-8 shrink-0 rounded-full bg-[#f6ebe3] object-contain" />
-  );
-}
 
 function DraftSwitch({ href, lang, onStay }: { href: string; lang: string; onStay: () => void }) {
   const ko = lang !== "en";
@@ -1069,6 +1198,38 @@ function MediaThumb({ hit, alt }: { hit: MediaHit; alt: string }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={hit.thumbUrl ?? hit.url} alt={alt} loading="lazy" decoding="async" className={hit.item.origin === "polaroid" ? "aspect-square w-full bg-[#f6ebe3] object-contain" : "aspect-square w-full object-cover"} />
+  );
+}
+
+function ViewerFavoriteIcon({ active }: { active: boolean }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill={active ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20.8 8.7c0 5.2-8.8 10.2-8.8 10.2S3.2 13.9 3.2 8.7a4.7 4.7 0 0 1 8.8-2.3 4.7 4.7 0 0 1 8.8 2.3Z" />
+    </svg>
+  );
+}
+
+function ViewerDeleteIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 7h16M10 11v6m4-6v6M6.5 7l.8 13h9.4l.8-13M9 7V4h6v3" />
+    </svg>
+  );
+}
+
+function ViewerActionIcon({ kind }: { kind: "polaroid" | "letter" | "beam" | "collar" }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[22px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+      {kind === "polaroid" ? (
+        <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 16h18" /><circle cx="8" cy="8" r="1.4" /><path d="m5 14 5-4 3 3 3-4 3 5" /></>
+      ) : kind === "letter" ? (
+        <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>
+      ) : kind === "beam" ? (
+        <><path d="m12 2 1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9L12 2Z" /><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" /></>
+      ) : (
+        <><circle cx="12" cy="12" r="6" /><path d="M9 6V2h6v4M9 18v4h6v-4M10 12h4" /></>
+      )}
+    </svg>
   );
 }
 

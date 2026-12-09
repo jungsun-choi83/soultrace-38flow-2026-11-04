@@ -1,6 +1,7 @@
 "use client";
 
 import { LetterDownloadGate } from "@/components/letter-download-gate";
+import { BackNavLink, useBackHref } from "@/components/storybook/story-back";
 import { useAuthSession } from "@/components/use-auth-session";
 import { QuestionnairePrivacyNotice } from "@/components/questionnaire-privacy-notice";
 import { petIntroQuestionIds, PetIntroForm } from "@/components/pet-intro-form";
@@ -11,7 +12,7 @@ import { LanguageToggle } from "@/components/language-toggle";
 import { storyTabProps } from "@/components/pet-first-home";
 import { BrandMark } from "@/components/storybook/brand-mark";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
-import { petFirstCopy } from "@/lib/pet-first-archive";
+import { isUuid, petFirstCopy } from "@/lib/pet-first-archive";
 import { ResultAmbientAudio } from "@/components/result-ambient-audio";
 import { LetterPostageStamp } from "@/components/letter-postage-stamp";
 import { InkWordReveal } from "@/components/ink-word-reveal";
@@ -37,6 +38,7 @@ import { consumeLetterSseStream } from "@/lib/consume-letter-sse";
 import { readPartnerCode } from "@/lib/partner";
 import {
   isServiceChannelCompatible,
+  serviceChannelConflictsWithPet,
   serviceChannelMode,
   type ServiceChannel,
 } from "@/lib/service-channel";
@@ -451,9 +453,14 @@ export function SoulTraceFlow({
         if (!context || controller.signal.aborted) return;
 
         const savedMode = petLetterModeFromContext(context);
-        if (savedMode && savedMode !== mode) {
+        // The pet's saved status wins over a partner channel naming the other
+        // flow. Dropping only that `ch` stops the channel redirect from sending
+        // the page back; the partner code stays in the query.
+        const channelConflict = savedMode !== null && serviceChannelConflictsWithPet(serviceChannel, savedMode);
+        if (savedMode && (savedMode !== mode || channelConflict)) {
           const destination = new URL(window.location.href);
           destination.pathname = letterModePath(savedMode);
+          if (channelConflict) destination.searchParams.delete("ch");
           window.location.replace(`${destination.pathname}${destination.search}${destination.hash}`);
           return;
         }
@@ -470,7 +477,7 @@ export function SoulTraceFlow({
     })();
 
     return () => controller.abort();
-  }, [authSession.status, draftReady, initialPetId, initialResult, mode, result]);
+  }, [authSession.status, draftReady, initialPetId, initialResult, mode, result, serviceChannel]);
 
   useEffect(() => {
     shareUrlRef.current = null;
@@ -1645,6 +1652,19 @@ export function SoulTraceFlow({
   const showChannelBackground =
     channelBackground !== null && (!result || generationLoadingMessage !== null);
   const tabs = petFirstCopy(lang);
+  // Home and Create stay on the pet this letter is for, on this letter's branch,
+  // so an owner of both living and memorial pets is not sent to the other one.
+  const tabPetId = [result?.petId, initialPetId].find(
+    (id): id is string => typeof id === "string" && isUuid(id),
+  ) ?? null;
+  const letterTabs = storyTabProps(tabs, tabPetId, authSession.status === "authenticated", mode);
+  // Back: the screen that opened this letter, else this pet's Home (the choice
+  // screen only when no pet is known, e.g. partner links).
+  const questionnaireBackHref = useBackHref(tabPetId ? letterTabs.hrefs.home : "/choose");
+  // Answers are kept as a draft; a letter still being written is not.
+  const confirmLeave = () => !isLoading || window.confirm(lang === "en"
+    ? "The letter being written will stop. Leave this screen?"
+    : "쓰고 있는 편지가 멈춰요. 이 화면을 떠날까요?");
 
   if (!draftReady) {
     return <main className="min-h-screen bg-[#e7f0f4]" aria-busy="true" aria-label="Restoring questionnaire" />;
@@ -1692,10 +1712,10 @@ export function SoulTraceFlow({
               <span aria-hidden className="text-xl">←</span>
               <span>{t("landing.navBack")}</span>
             </button>
-            <div className="flex flex-col items-center text-[#1e4d3a]">
+            <Link href={letterTabs.hrefs.home} onClick={(event) => { if (!confirmLeave()) event.preventDefault(); }} className="flex flex-col items-center text-[#1e4d3a]">
               <BrandMark className="h-8 w-8" />
               <p className="font-display-en text-sm tracking-[0.06em]">SoulTrace</p>
-            </div>
+            </Link>
             <div className="justify-self-end">
               <LanguageToggle tone="paper" />
             </div>
@@ -2132,7 +2152,7 @@ export function SoulTraceFlow({
             />
           </div>
           <ResultAmbientAudio active={!!result} audioRef={bgmPrimeRef} />
-          <StoryTabbar current="create" {...storyTabProps(tabs, null)} />
+          <StoryTabbar current="create" {...letterTabs} />
         </main>
       ) : (
       <main
@@ -2160,18 +2180,19 @@ export function SoulTraceFlow({
         <WarmRisingSparkles />
         <header className="relative z-[2] grid w-full shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 px-5 pt-[calc(1.5rem+env(safe-area-inset-top))] md:px-8 md:pt-8">
           {/* 갈래를 잘못 골랐을 때 되돌아갈 길 — 없으면 새로고침밖에 방법이 없다. */}
-          <Link
-            href="/choose"
+          <BackNavLink
+            href={questionnaireBackHref}
+            confirmLeave={confirmLeave}
             className={`text-xs font-extralight text-[#3e6554] transition hover:text-[#3e6274] ${
               lang === "ko" ? "font-ko" : "font-display-en"
             }`}
           >
             {t("landing.back")}
-          </Link>
-          <div className="flex flex-col items-center text-[#1e4d3a]">
+          </BackNavLink>
+          <Link href={letterTabs.hrefs.home} onClick={(event) => { if (!confirmLeave()) event.preventDefault(); }} className="flex flex-col items-center text-[#1e4d3a]">
             <BrandMark className="h-8 w-8" />
             <p className="font-display-en text-sm tracking-[0.06em]">SoulTrace</p>
-          </div>
+          </Link>
           <div className="justify-self-end">
             <LanguageToggle tone="paper" />
           </div>
@@ -2353,7 +2374,7 @@ export function SoulTraceFlow({
           {error ? <p className="mt-4 text-center text-sm text-[#b97064]">{error}</p> : null}
         </section>
         </div>
-        <StoryTabbar current="create" {...storyTabProps(tabs, null)} />
+        <StoryTabbar current="create" {...letterTabs} />
       </main>
       )}
     </>

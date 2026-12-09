@@ -155,7 +155,7 @@ test("new routes authenticate the session user and leave the legacy photo route 
   }
   assert.match(petsPage, /isPetFirstArchiveEnabled\(\)/);
   assert.match(petsPage, /notFound\(\)/);
-  assert.match(petsPage, /authEntryPath\("\/my\/pets"\)/);
+  assert.match(petsPage, /authEntryForPage\("\/my\/pets", params\)/);
   assert.match(memoryPage, /notFound\(\)/);
   assert.doesNotMatch(petRoute, /soul_trace_submissions|\.delete\(/);
   assert.match(legacyPhotos, /submission_id/);

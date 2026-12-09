@@ -1,22 +1,24 @@
 "use client";
 
 import { useLocale } from "@/components/locale-provider";
+import { useWithBack } from "@/components/storybook/story-back";
 import { statusLabel } from "@/components/pet-first-home";
 import { StatusPill, StoryBrandHeader, UiuxHero } from "@/components/storybook/story-chrome";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import type { PetProfile } from "@/lib/pet-first-archive-data";
+import type { MemoriesPetChoice, PetProfile } from "@/lib/pet-first-archive-data";
 import { beamSceneHref, canOpenMemorialSpace, memorialSpaceHref } from "@/lib/memory-library";
 import { daysTogether, petFirstCopy } from "@/lib/pet-first-archive";
 import { fill } from "@/lib/storybook-copy";
+import { FAMILY_COPY, settingsPagePath } from "@/lib/pet-family";
 import { storyTabProps } from "@/lib/story-tabs";
 import { UIUX_GARDEN_HERO } from "@/lib/uiux-art";
 import Link from "next/link";
 
 type ProfileMemorySummary = { moments: number; photos: number; coverUrl: string | null };
 
-export function PetFirstProfile({ profile, today }: { profile: PetProfile; today: string }) {
+export function PetFirstProfile({ profile, today, pets, activePetId = null }: { profile: PetProfile; today: string; pets: MemoriesPetChoice[]; activePetId?: string | null }) {
   const { lang } = useLocale();
   const copy = petFirstCopy(lang);
   const [summary, setSummary] = useState<ProfileMemorySummary | null>(null);
@@ -49,23 +51,35 @@ export function PetFirstProfile({ profile, today }: { profile: PetProfile; today
   }, [loadSummary]);
 
   const petId = profile.petId;
-  const memorial = profile.lifeStatus === "memorial";
+  // A pet shared with this user: view it, no owner-only actions.
+  const shared = profile.access === "family";
+  const family = FAMILY_COPY[lang === "en" ? "en" : "ko"];
   const together = profile.lifeStatus === "living" ? daysTogether(profile.adoptedOn, today) : null;
   const albumHref = `/my/pets/${encodeURIComponent(petId)}/memories#album`;
+  const pet = pets.find((item) => item.petId === petId);
   const tabs = storyTabProps(copy, petId, true, profile.lifeStatus);
+  const withBack = useWithBack();
+  const personalSpaceHref = profile.lifeStatus === "living" || profile.lifeStatus === "memorial"
+    ? `/dashboard/${profile.lifeStatus}?pet=${encodeURIComponent(petId)}`
+    : `/choose?pet=${encodeURIComponent(petId)}`;
 
   return (
     <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
       <LegacyPetAlbumHashRedirect petId={petId} />
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 pt-5 sm:pt-8">
-        <StoryBrandHeader backHref="/my/pets" settingsHref="/settings" settingsLabel={copy.settingsTitle} />
+        <StoryBrandHeader backHref={`/my/pets?pet=${encodeURIComponent(activePetId ?? petId)}`} homeHref={tabs.hrefs.home} settingsHref={settingsPagePath(petId)} settingsLabel={copy.settingsTitle} />
         <section className="st-rise mt-3" aria-labelledby="pet-name">
-          <UiuxHero src={summary?.coverUrl ?? UIUX_GARDEN_HERO} title={profile.petName} body={copy.profileEyebrow}>
+          <UiuxHero src={pet?.avatarFullUrl ?? pet?.avatarUrl ?? summary?.coverUrl ?? UIUX_GARDEN_HERO} title={profile.petName} body={copy.profileEyebrow}>
             <div className="mt-3"><StatusPill tone={profile.lifeStatus === "living" ? "living" : "quiet"}>{statusLabel(copy, profile.lifeStatus)}</StatusPill></div>
           </UiuxHero>
           <div className="relative mt-4 px-2">
             <h1 id="pet-name" className="sr-only">{profile.petName}</h1>
-            <Link href={`/my/pets/${encodeURIComponent(petId)}/edit`} className="st-link mt-2 inline-flex min-h-11 items-center text-sm">{copy.editPet}</Link>
+            {shared ? (
+              <div className="mt-2"><StatusPill tone="quiet">{family.shared}</StatusPill></div>
+            ) : (
+              <Link href={withBack(`/my/pets/${encodeURIComponent(petId)}/edit`)} className="st-link mt-2 inline-flex min-h-11 items-center text-sm">{copy.editPet}</Link>
+            )}
+            <Link href={personalSpaceHref} className="st-btn st-btn-primary mt-3 inline-flex min-h-11 w-full items-center justify-center text-center">{lang === "en" ? `Open ${profile.petName}'s space` : `${profile.petName}의 공간 열기`}</Link>
             {profile.species ? <p className="mt-2 text-sm text-[color:var(--st-text-soft)]">{profile.species}</p> : null}
             {together !== null ? <p className="st-pen mt-3 text-2xl text-[color:var(--st-brown)]">{fill(copy.daysTogether, { COUNT: together.toLocaleString(lang === "ko" ? "ko-KR" : "en-US") })}</p> : null}
             {profile.traits ? <blockquote className="st-pen mt-4 border-l-2 border-[color:var(--st-rose)] pl-4 text-xl leading-snug text-[color:var(--st-ink)]">{profile.traits}</blockquote> : null}
@@ -75,25 +89,28 @@ export function PetFirstProfile({ profile, today }: { profile: PetProfile; today
                 {profile.adoptedOn ? <div className="flex gap-2"><dt className="text-[color:var(--st-text-soft)]">{copy.metOn}</dt><dd>{profile.adoptedOn}</dd></div> : null}
               </dl>
             ) : null}
-            <dl className="st-card mt-5 grid grid-cols-3 divide-x divide-[color:var(--st-card-edge)] py-3 text-center">
+            <dl className={`st-card mt-5 grid ${shared ? "grid-cols-2" : "grid-cols-3"} divide-x divide-[color:var(--st-card-edge)] py-3 text-center`}>
               <Stat label={copy.statMemories} value={summary ? String(summary.moments) : "·"} />
               <Stat label={copy.statPhotos} value={summary ? String(summary.photos) : "·"} />
-              <Stat label={copy.statLetters} value={String(profile.letterCount)} />
+              {/* Letters are the owner's own and are not shared. */}
+              {shared ? null : <Stat label={copy.statLetters} value={String(profile.letterCount)} />}
             </dl>
-            <Link href={albumHref} className="st-card mt-4 block px-5 py-4" id="album">
+            <Link href={withBack(albumHref)} className="st-card mt-4 block px-5 py-4" id="album">
               <p className="st-headline text-lg">{copy.albumTitle}</p>
               <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">{copy.timelineCardBody}</p>
             </Link>
-            {canOpenMemorialSpace(profile.lifeStatus) ? (
-              <Link href={memorialSpaceHref(petId)} className="st-card mt-4 block px-5 py-4">
+            {!shared && canOpenMemorialSpace(profile.lifeStatus) ? (
+              <Link href={withBack(memorialSpaceHref(petId))} className="st-card mt-4 block px-5 py-4">
                 <p className="st-headline text-lg">{copy.openMemorialSpace}</p>
                 <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">{copy.memorialSpaceBody}</p>
               </Link>
             ) : null}
-            <Link href={beamSceneHref(petId)} className="st-card mt-4 block px-5 py-4">
-              <p className="st-headline text-lg">{copy.makeBeamScene}</p>
-              <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">{copy.beamSceneBody}</p>
-            </Link>
+            {shared ? null : (
+              <Link href={withBack(beamSceneHref(petId))} className="st-card mt-4 block px-5 py-4">
+                <p className="st-headline text-lg">{copy.makeBeamScene}</p>
+                <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">{copy.beamSceneBody}</p>
+              </Link>
+            )}
           </div>
         </section>
       </main>

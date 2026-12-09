@@ -2,6 +2,8 @@
 
 import { useLocale } from "@/components/locale-provider";
 import { statusLabel, storyTabProps } from "@/components/pet-first-home";
+import { storyHomeHref } from "@/lib/story-tabs";
+import { useWithBack } from "@/components/storybook/story-back";
 import { StatusPill, StoryBrandHeader, UiuxHero } from "@/components/storybook/story-chrome";
 import { StoryScene } from "@/components/storybook/story-scene";
 import { StoryState } from "@/components/storybook/story-state";
@@ -35,6 +37,7 @@ import {
 import { fill, type PetFirstCopy } from "@/lib/storybook-copy";
 import { captureVideoPoster } from "@/lib/video-poster-client";
 import Link from "next/link";
+import { FAMILY_COPY, familyPagePath, settingsPagePath } from "@/lib/pet-family";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 type TimelineItem = MemoryLibraryItem;
@@ -271,11 +274,13 @@ export function PetFirstMemory({
   const groups = groupLibraryByMonthAndDay(album);
   const favorites = album.filter((item) => item.favorite);
   const letterHref = `/life-archive?pet=${petId}`;
+  const withBack = useWithBack();
+  const homeHref = storyHomeHref(petId, true, status);
 
   return (
     <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 pt-5 sm:pt-8">
-        <StoryBrandHeader backHref="/dashboard" settingsHref="/settings" settingsLabel={copy.settingsTitle} />
+        <StoryBrandHeader backHref={homeHref} homeHref={homeHref} settingsHref={settingsPagePath(petId)} settingsLabel={copy.settingsTitle} />
 
         <section className="st-rise mt-3" aria-labelledby="pet-name">
           <UiuxHero title={petName} body={copy.profileEyebrow}>
@@ -285,7 +290,7 @@ export function PetFirstMemory({
           </UiuxHero>
           <div className="relative mt-4 px-2">
             <h1 id="pet-name" className="sr-only">{petName}</h1>
-            <Link href={`/my/pets/${petId}/edit`} className="st-link mt-2 inline-flex min-h-11 items-center text-sm">{copy.editPet}</Link>
+            <Link href={withBack(`/my/pets/${petId}/edit`)} className="st-link mt-2 inline-flex min-h-11 items-center text-sm">{copy.editPet}</Link>
             <p className="mt-2 text-sm text-[color:var(--st-text-soft)]">
               {[profile.species, statusLabel(copy, status)].filter(Boolean).join(" · ")}
             </p>
@@ -309,12 +314,12 @@ export function PetFirstMemory({
               <Stat label={copy.statLetters} value={String(profile.letterCount)} />
             </dl>
             {canOpenMemorialSpace(status) ? (
-              <Link href={memorialSpaceHref(petId)} className="st-card mt-4 block px-5 py-4">
+              <Link href={withBack(memorialSpaceHref(petId))} className="st-card mt-4 block px-5 py-4">
                 <p className="st-headline text-lg">{copy.openMemorialSpace}</p>
                 <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">{copy.memorialSpaceBody}</p>
               </Link>
             ) : null}
-            <Link href={beamSceneHref(petId)} className="st-card mt-4 block px-5 py-4">
+            <Link href={withBack(beamSceneHref(petId))} className="st-card mt-4 block px-5 py-4">
               <p className="st-headline text-lg">{copy.makeBeamScene}</p>
               <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">{copy.beamSceneBody}</p>
             </Link>
@@ -367,8 +372,7 @@ export function PetFirstMemory({
                   <div className="px-5 py-4">
                     <p className="font-medium">{copy.familySpaceTitle}</p>
                     <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">{copy.familySpaceBody}</p>
-                    <p className="mt-3 text-xs text-[color:var(--st-text-soft)]">{copy.plannedFamily}</p>
-                    <span className="mt-3 inline-flex rounded-full bg-[color:var(--st-beige)] px-2.5 py-1 text-xs">{copy.soon}</span>
+                    <Link href={withBack(familyPagePath(petId))} className="st-btn st-btn-quiet mt-3 w-full">{FAMILY_COPY[lang === "en" ? "en" : "ko"].manage}</Link>
                   </div>
                 </article>
                 <article className="st-card px-5 py-4">
@@ -381,14 +385,14 @@ export function PetFirstMemory({
                 </article>
                 <article className="st-card px-5 py-4">
                   <p className="font-medium">{copy.specialResults}</p>
-                  <Link href={letterPathForLifeStatus(status, petId)} className="st-btn st-btn-quiet mt-3 w-full">{copy.togetherLetter}</Link>
+                  <Link href={withBack(letterPathForLifeStatus(status, petId))} className="st-btn st-btn-quiet mt-3 w-full">{copy.togetherLetter}</Link>
                 </article>
               </>
             ) : null}
             {status === "memorial" ? (
               <div className="grid gap-3">
-                <TogetherCard scene="memorial" title={fill(copy.memorialHallTitle, { NAME: petName })} body={copy.memorialHallBody} href={memorialSpaceHref(petId)} />
-                <TogetherCard scene="letter" title={copy.moodTitle} body={copy.moodBody} href={moodJournalHref(petId)} />
+                <TogetherCard scene="memorial" title={fill(copy.memorialHallTitle, { NAME: petName })} body={copy.memorialHallBody} href={withBack(memorialSpaceHref(petId))} />
+                <TogetherCard scene="letter" title={copy.moodTitle} body={copy.moodBody} href={withBack(moodJournalHref(petId))} />
                 <TogetherCard scene="home" title={copy.familyMessageTitle} body={copy.familyMessageBody} soon={copy.soon} note={copy.plannedFamily} />
               </div>
             ) : null}
@@ -396,7 +400,7 @@ export function PetFirstMemory({
               <div className="st-card px-5 py-5">
                 <p className="font-medium">{copy.branchTitle}</p>
                 <p className="mt-2 text-sm text-[color:var(--st-text-soft)]">{copy.branchBody}</p>
-                <Link href="/dashboard" className="st-btn st-btn-primary mt-4 w-full">{copy.tabs.home}</Link>
+                <Link href={homeHref} className="st-btn st-btn-primary mt-4 w-full">{copy.tabs.home}</Link>
               </div>
             ) : null}
           </section>
@@ -576,13 +580,13 @@ export function PetFirstMemory({
                         item={item}
                         copy={copy}
                         petName={petName}
-                        letterHref={letterHrefForPet(status, petId)}
-                        polaroidHref={polaroidHrefFromArchive(
+                        letterHref={withBack(letterHrefForPet(status, petId))}
+                        polaroidHref={withBack(polaroidHrefFromArchive(
                           petId,
                           item.entryId,
                           item.assets.find((asset) => asset.contentType.startsWith("image/"))?.assetId,
-                        )}
-                        beamHref={beamSceneHref(petId, item.entryId, item.assets[0]?.assetId)}
+                        ))}
+                        beamHref={withBack(beamSceneHref(petId, item.entryId, item.assets[0]?.assetId))}
                         onRemove={item.deletable ? () => void remove(item.entryId) : undefined}
                         onPatch={item.deletable ? (patch) => void patchMemory(item.entryId, patch) : undefined}
                       />

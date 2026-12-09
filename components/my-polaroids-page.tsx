@@ -9,7 +9,10 @@ import { fetchMyPolaroids, myPolaroidImageUrl, type SavedSeasonalPolaroid } from
 import { polaroidOccasionItem, polaroidThemeTitle } from "@/lib/polaroid-theme-catalog";
 import { exportSeasonalPolaroidPng } from "@/lib/seasonal-polaroid-export";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { BackNavLink, useBackHref } from "@/components/storybook/story-back";
+import { isUuid } from "@/lib/pet-first-archive";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 function errorCopy(error: unknown, t: (path: string) => string): string {
   if (error instanceof Error && error.message === "authentication_required") return t("myPolaroids.authRequired");
@@ -88,8 +91,18 @@ function SavedPolaroidCard({ item, lang, t }: {
   );
 }
 
+/** Back: the screen that opened this list, else this pet's profile (or Home). */
+function MyPolaroidsBack({ className, label }: { className: string; label: string }) {
+  const petParam = useSearchParams().get("petId");
+  const href = useBackHref(petParam && isUuid(petParam)
+    ? `/my/pets/${encodeURIComponent(petParam)}?pet=${encodeURIComponent(petParam)}`
+    : "/dashboard");
+  return <BackNavLink href={href} className={className}>{label}</BackNavLink>;
+}
+
 export function MyPolaroidsPage() {
   const { t, lang } = useLocale();
+
   const { status: authStatus, email, refresh } = useAuthSession();
   const [items, setItems] = useState<SavedSeasonalPolaroid[]>([]);
   const [loading, setLoading] = useState(false);
@@ -149,7 +162,9 @@ export function MyPolaroidsPage() {
   return (
     <main className="min-h-[100svh] overflow-x-hidden bg-[#0d0b09] text-[#F3EAD8]">
       <header className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 py-5 sm:px-8 md:py-7">
-        <Link href="/choose" className={`text-sm text-[#E8D6B4] underline-offset-4 hover:text-[#FFF4DE] hover:underline ${bodyFont}`}>{t("myPolaroids.back")}</Link>
+        <Suspense fallback={<BackNavLink href="/dashboard" className={`text-sm text-[#E8D6B4] underline-offset-4 hover:text-[#FFF4DE] hover:underline ${bodyFont}`}>{t("myPolaroids.back")}</BackNavLink>}>
+          <MyPolaroidsBack className={`text-sm text-[#E8D6B4] underline-offset-4 hover:text-[#FFF4DE] hover:underline ${bodyFont}`} label={t("myPolaroids.back")} />
+        </Suspense>
         <div className="flex items-center gap-4"><span className="font-display-en text-[10px] uppercase tracking-[0.42em] text-[#EAC15A] sm:text-xs">SOUL TRACE</span><LanguageToggle /></div>
       </header>
       <section className="mx-auto w-full max-w-7xl px-5 pb-16 pt-8 sm:px-8 sm:pt-12">

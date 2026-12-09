@@ -19,8 +19,8 @@ test("pet review updates the existing profile and links letters through their se
 test("pet roster exposes review and does not treat unspecified pets as active Living or Memorial pets", () => {
   const roster = read("components/pet-roster.tsx");
   assert.match(roster, /splitCurrentAndUnclassifiedPets\(pets\)/);
-  assert.match(roster, /current\[0\] \?\? null/);
-  assert.match(roster, /href="\/my\/pets\/review"/);
+  assert.match(roster, /current\.find\(\(pet\) => pet\.petId === activePetId\) \?\? current\[0\] \?\? null/);
+  assert.match(roster, /href=\{withBack\("\/my\/pets\/review"\)\}/);
   assert.match(roster, /unclassified\.length > 0/);
 });
 

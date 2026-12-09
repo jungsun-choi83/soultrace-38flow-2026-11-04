@@ -6,6 +6,8 @@ import type { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server"
 import { canHaveThumbnail, storageKey, thumbnailPathFor, type StorageRef } from "@/lib/memory-media";
 import { backfillThumbnails, signMediaRefs } from "@/lib/memory-media-server";
 import { after } from "next/server";
+import { loadSharedPetRows, resolvePetRole, selectSharedPet } from "@/lib/pet-family-server";
+import type { PetRole } from "@/lib/pet-family";
 
 let timelineRelationMissing = false;
 
@@ -36,7 +38,37 @@ export type HomePet = {
   avatarUrl: string | null;
   /** Full-resolution original, for full-bleed backgrounds. */
   avatarFullUrl?: string | null;
+  /** "family" for a pet shared with this user; owned pets are "owner". */
+  access?: PetRole;
 };
+
+/** Opt in to pets shared with the user. Only screens family members may open pass it. */
+export type PetListOptions = { includeShared?: boolean };
+
+type PetListRow = { pet_id: string; pet_name: string; created_at: string; life_status?: string | null; species?: string | null; birthday?: string | null };
+
+/** Owned pets, then (when asked) pets shared with the user, each with its role. */
+async function loadPetRowsFor(supabase: AuthClient, userId: string, options?: PetListOptions) {
+  const [owned, shared] = await Promise.all([
+    loadOwnedPetRows(supabase, userId),
+    options?.includeShared ? loadSharedPetRows(supabase) : Promise.resolve([]),
+  ]);
+  if (owned.error) return { error: owned.error, rows: [] as (PetListRow & { access: PetRole })[], sharedCount: 0 };
+  const ownedRows = ((owned.data ?? []) as PetListRow[]).map((row) => ({ ...row, access: "owner" as PetRole }));
+  const ownedIds = new Set(ownedRows.map((row) => row.pet_id));
+  const sharedRows = shared
+    .filter((row) => !ownedIds.has(row.pet_id))
+    .map((row) => ({ ...row, access: "family" as PetRole }));
+  return { error: null, rows: [...ownedRows, ...sharedRows], sharedCount: sharedRows.length };
+}
+
+/**
+ * Only the owner's own uploads get missing thumbnails written; a family member
+ * can read a shared pet's files but never writes into the owner's folder.
+ */
+function ownFiles(userId: string, refs: StorageRef[]) {
+  return refs.filter((ref) => ref.path.startsWith(`${userId}/`));
+}
 
 export type HomeRecent = {
   entryId: string;
@@ -114,30 +146,31 @@ async function signPetImages(supabase: AuthClient, userId: string, images: reado
     return thumb ?? original;
   };
   for (const asset of shown) displayUrl(asset);
-  if (missingThumbnails.size) {
-    after(() => backfillThumbnails(supabase, [...missingThumbnails.values()]));
+  const ownMissing = ownFiles(userId, [...missingThumbnails.values()]);
+  if (ownMissing.length) {
+    after(() => backfillThumbnails(supabase, ownMissing));
   }
   return { displayUrl, originalUrl };
 }
 
-export type MemoriesPetChoice = Pick<HomePet, "petId" | "petName" | "lifeStatus" | "species" | "avatarUrl" | "avatarFullUrl">;
+export type MemoriesPetChoice = Pick<HomePet, "petId" | "petName" | "lifeStatus" | "species" | "avatarUrl" | "avatarFullUrl" | "access">;
 
 /**
  * The Memories screen only needs the pet list and avatars. Letters, Polaroids, recent covers,
  * and memory text are not read here; the screen loads its folder data separately.
  */
-export async function loadMemoriesPets(supabase: AuthClient, userId: string): Promise<MemoriesPetChoice[] | null> {
-  const [petsResult, entriesResult] = await Promise.all([
-    loadOwnedPetRows(supabase, userId),
-    timelineRelationMissing
-      ? Promise.resolve({ data: [] as Pick<EntryRow, "pet_id" | "pet_timeline_assets">[], error: null })
-      : supabase
-        .from("pet_timeline_entries")
-        .select("pet_id, pet_timeline_assets(storage_bucket, storage_path, content_type, asset_order)")
-        .eq("owner_user_id", userId)
-        .order("created_at", { ascending: false })
-        .limit(400),
-  ]);
+export async function loadMemoriesPets(supabase: AuthClient, userId: string, options?: PetListOptions): Promise<MemoriesPetChoice[] | null> {
+  const petsResult = await loadPetRowsFor(supabase, userId, options);
+  const avatarEntries = supabase
+    .from("pet_timeline_entries")
+    .select("pet_id, pet_timeline_assets(storage_bucket, storage_path, content_type, asset_order)");
+  const entriesResult = timelineRelationMissing || petsResult.error
+    ? { data: [] as Pick<EntryRow, "pet_id" | "pet_timeline_assets">[], error: null }
+    : await (petsResult.sharedCount
+      ? avatarEntries.in("pet_id", petsResult.rows.map((pet) => pet.pet_id))
+      : avatarEntries.eq("owner_user_id", userId))
+      .order("created_at", { ascending: false })
+      .limit(400);
   if (petsResult.error) {
     console.error("[pet-first] memories pet list failed", { code: petsResult.error.code });
     return null;
@@ -148,10 +181,11 @@ export async function loadMemoriesPets(supabase: AuthClient, userId: string): Pr
     return null;
   }
   const entries = (entriesResult.error ? [] : entriesResult.data ?? []) as Pick<EntryRow, "pet_id" | "pet_timeline_assets">[];
-  const petRows = petsResult.data ?? [];
+  const petRows = petsResult.rows;
   const avatars = petRows.map((pet) => avatarImageFor(pet.pet_id, entries));
   const { displayUrl, originalUrl } = await signPetImages(supabase, userId, avatars);
   return petRows.map((pet, index) => ({
+    access: pet.access,
     petId: pet.pet_id,
     petName: pet.pet_name,
     lifeStatus: ((pet as { life_status?: LifeStatus }).life_status ?? "unspecified") as LifeStatus,
@@ -161,12 +195,21 @@ export async function loadMemoriesPets(supabase: AuthClient, userId: string): Pr
   }));
 }
 
-export async function loadPetHome(supabase: AuthClient, userId: string) {
-  const petsResult = await loadOwnedPetRows(supabase, userId);
+export async function loadPetHome(supabase: AuthClient, userId: string, options?: PetListOptions) {
+  const petsResult = await loadPetRowsFor(supabase, userId, options);
   if (petsResult.error) {
     console.error("[pet-first] home load failed", { pets: petsResult.error.code });
     return null;
   }
+  // Memories of every listed pet: the owner's own rows, or (with shared pets) by
+  // pet, where the database's family read policy limits what is returned.
+  const petIds = petsResult.rows.map((pet) => pet.pet_id);
+  const timelineFor = (select: string) => {
+    const query = supabase.from("pet_timeline_entries").select(select);
+    return (petsResult.sharedCount ? query.in("pet_id", petIds) : query.eq("owner_user_id", userId))
+      .order("created_at", { ascending: false })
+      .limit(400);
+  };
 
   const [lettersResult, entriesResult, polaroidResult] = await Promise.all([
     supabase
@@ -175,12 +218,7 @@ export async function loadPetHome(supabase: AuthClient, userId: string) {
       .eq("owner_user_id", userId),
     timelineRelationMissing
       ? Promise.resolve({ data: [] as EntryRow[], error: null })
-      : supabase
-        .from("pet_timeline_entries")
-        .select("entry_id, pet_id, kind, title, story, happened_on, created_at, favorite, pet_timeline_assets(storage_bucket, storage_path, content_type, asset_order)")
-        .eq("owner_user_id", userId)
-        .order("created_at", { ascending: false })
-        .limit(400),
+      : timelineFor("entry_id, pet_id, kind, title, story, happened_on, created_at, favorite, pet_timeline_assets(storage_bucket, storage_path, content_type, asset_order)"),
     supabase
       .from("seasonal_polaroid_results")
       .select("result_id, pet_id, pet_name, created_at")
@@ -189,12 +227,7 @@ export async function loadPetHome(supabase: AuthClient, userId: string) {
       .limit(100),
   ]);
   const entriesResultResolved = entriesResult.error?.code === "42703" && !timelineRelationMissing
-    ? await supabase
-      .from("pet_timeline_entries")
-      .select("entry_id, pet_id, kind, title, story, happened_on, created_at, pet_timeline_assets(storage_bucket, storage_path, content_type, asset_order)")
-      .eq("owner_user_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(400)
+    ? await timelineFor("entry_id, pet_id, kind, title, story, happened_on, created_at, pet_timeline_assets(storage_bucket, storage_path, content_type, asset_order)")
     : entriesResult;
 
   noteTimelineAvailability(entriesResultResolved.error?.code);
@@ -209,13 +242,13 @@ export async function loadPetHome(supabase: AuthClient, userId: string) {
     return null;
   }
 
-  const entries = (entriesResultResolved.error ? [] : entriesResultResolved.data ?? []) as EntryRow[];
+  const entries = (entriesResultResolved.error ? [] : entriesResultResolved.data ?? []) as unknown as EntryRow[];
   const letters = lettersResult.data ?? [];
 
   const firstImage = (assets: TimelineAssetRow[]) => [...assets]
     .sort((a, b) => a.asset_order - b.asset_order)
     .find((asset) => asset.content_type.startsWith("image/"));
-  const petRows = petsResult.data ?? [];
+  const petRows = petsResult.rows;
   const avatarImages = petRows.map((pet) => avatarImageFor(pet.pet_id, entries));
   const monthKey = seoulToday().slice(0, 7);
 
@@ -242,6 +275,7 @@ export async function loadPetHome(supabase: AuthClient, userId: string) {
   const { displayUrl, originalUrl } = await signPetImages(supabase, userId, [...avatarImages, ...recentImages]);
 
   const pets: HomePet[] = petRows.map((pet, index) => ({
+    access: pet.access,
     petId: pet.pet_id,
     petName: pet.pet_name,
     lifeStatus: ((pet as { life_status?: LifeStatus }).life_status ?? "unspecified") as LifeStatus,
@@ -331,11 +365,47 @@ export async function loadPetProfile(supabase: AuthClient, userId: string, petId
       adoptedOn: (pet.data as { adopted_on?: string | null }).adopted_on ?? null,
       traits: (pet.data as { traits?: string | null }).traits ?? null,
       letterCount: lettersResult.error ? 0 : lettersResult.count ?? 0,
+      access: "owner" as PetRole,
     },
   };
 }
 
-export type PetProfile = Extract<Awaited<ReturnType<typeof loadPetProfile>>, { status: "ok" }>["profile"];
+/**
+ * The profile of an owned pet, or of a pet shared with this user (access
+ * "family"). Only screens family members may open use this; every other screen
+ * keeps loadPetProfile, which finds owned pets only. Letters stay the owner's.
+ */
+export async function loadAccessiblePetProfile(supabase: AuthClient, userId: string, petId: string) {
+  const owned = await loadPetProfile(supabase, userId, petId);
+  if (owned.status !== "not_found") return owned;
+  const role = await resolvePetRole(supabase, userId, petId);
+  if (role === "unavailable") return { status: "unavailable" as const };
+  if (role !== "family") return { status: "not_found" as const };
+  const shared = await selectSharedPet(supabase, petId);
+  if (shared.error) {
+    console.error("[family] shared profile load failed", { code: shared.error.code });
+    return { status: "unavailable" as const };
+  }
+  if (!shared.data) return { status: "not_found" as const };
+  const lifeStatus = shared.data.life_status;
+  return {
+    status: "ok" as const,
+    profile: {
+      petId: shared.data.pet_id,
+      petName: shared.data.pet_name,
+      lifeStatus: (lifeStatus === "living" || lifeStatus === "memorial" ? lifeStatus : "unspecified") as LifeStatus,
+      species: shared.data.species ?? null,
+      birthday: shared.data.birthday ?? null,
+      adoptedOn: shared.data.adopted_on ?? null,
+      traits: shared.data.traits ?? null,
+      letterCount: 0,
+      access: "family" as PetRole,
+    },
+  };
+}
+
+/** `access` is "family" for a pet shared with the viewer; absent or "owner" for their own pet. */
+export type PetProfile = Omit<Extract<Awaited<ReturnType<typeof loadPetProfile>>, { status: "ok" }>["profile"], "access"> & { access?: PetRole };
 
 /** Layout-only pet so screens can open before a session exists. Not a database row. */
 export function guestPreviewProfile(lifeStatus: LifeStatus = "living"): PetProfile {
@@ -348,7 +418,22 @@ export function guestPreviewProfile(lifeStatus: LifeStatus = "living"): PetProfi
     adoptedOn: null,
     traits: null,
     letterCount: 0,
+    access: "owner",
   };
+}
+
+/** The owner's pets, newest first, with only what a route needs to choose one. Null when unreadable. */
+export async function listOwnedPetRefs(supabase: AuthClient, userId: string) {
+  const petsResult = await loadOwnedPetRows(supabase, userId);
+  if (petsResult.error) {
+    console.error("[pet-first] pet list failed", { code: petsResult.error.code });
+    return null;
+  }
+  return (petsResult.data ?? []).map((pet) => ({
+    petId: pet.pet_id as string,
+    petName: pet.pet_name as string,
+    lifeStatus: ((pet as { life_status?: LifeStatus }).life_status ?? "unspecified") as LifeStatus,
+  }));
 }
 
 export async function pickOwnedPet(
@@ -356,16 +441,8 @@ export async function pickOwnedPet(
   userId: string,
   prefer?: LifeStatus,
 ) {
-  const petsResult = await loadOwnedPetRows(supabase, userId);
-  if (petsResult.error) {
-    console.error("[pet-first] pet list failed", { code: petsResult.error.code });
-    return null;
-  }
-  const pets = (petsResult.data ?? []).map((pet) => ({
-    petId: pet.pet_id as string,
-    petName: pet.pet_name as string,
-    lifeStatus: ((pet as { life_status?: LifeStatus }).life_status ?? "unspecified") as LifeStatus,
-  }));
+  const pets = await listOwnedPetRefs(supabase, userId);
+  if (!pets) return null;
   if (prefer) return pets.find((pet) => pet.lifeStatus === prefer) ?? null;
   return pets[0] ?? null;
 }

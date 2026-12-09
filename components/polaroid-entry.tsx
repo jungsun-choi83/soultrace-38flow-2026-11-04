@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- Phase 2 previews use local blob URLs and stay client-side. */
 
 import { LanguageToggle } from "@/components/language-toggle";
+import { BackNavLink, useBackHref, useWithBack } from "@/components/storybook/story-back";
 import { BrandMark } from "@/components/storybook/brand-mark";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import { readEntryBranch } from "@/lib/entry-branch";
@@ -38,6 +39,7 @@ import { resolvePolaroidFrameThemeId } from "@/lib/polaroid-frames";
 import { polaroidThemeById } from "@/lib/polaroid-themes";
 import {
   parseSeasonalPolaroidPetProfile,
+  lifeStatusFromPolaroidStatus,
   polaroidStatusFromLifeStatus,
   seasonalPolaroidDraftKey,
   type SeasonalPolaroidPetProfile,
@@ -741,6 +743,21 @@ export function PolaroidEntry({
 
   const label = (option: SeasonalOption) => t(optionPath(option));
   const status = answers.status;
+  // Tabs keep the pet being made and its status, so Home and Create never
+  // reopen a different pet, or the other branch, than this Polaroid's.
+  const tabs = storyTabProps(petFirstCopy(lang), selectedPet?.petId ?? null, true, lifeStatusFromPolaroidStatus(status));
+  // Back: the screen that opened this Polaroid, else the pet's profile.
+  const backHref = useBackHref(selectedPet
+    ? `/my/pets/${encodeURIComponent(selectedPet.petId)}?pet=${encodeURIComponent(selectedPet.petId)}`
+    : "/dashboard");
+  // Answers are kept as a draft; a chosen photo and a Polaroid being made or not
+  // yet saved are not, so leaving asks first.
+  const hasUnsavedWork = view === "questionnaire"
+    ? primaryPhoto !== null
+    : Boolean(generationStatus || isSaving || isDownloading || (generationResult && !savedNotice));
+  const confirmLeave = () => !hasUnsavedWork || window.confirm(lang === "en"
+    ? "Your chosen photo and the Polaroid in progress will not be kept. Leave this screen?"
+    : "고른 사진과 만들고 있는 폴라로이드는 남지 않아요. 이 화면을 떠날까요?");
 
   const whisperRule = useMemo(() => {
     if (!status) return theme.whispers.default;
@@ -1382,6 +1399,8 @@ export function PolaroidEntry({
           t={t}
           petName={answers.petName}
           petId={generationSession?.petId ?? null}
+          homeHref={tabs.hrefs.home}
+          confirmLeave={confirmLeave}
           // The saved result decides the frame. The draft only covers a
           // Polaroid still being made, and is empty on a resumed session.
           themeId={resolvePolaroidFrameThemeId(generationResult?.themeId, answers.themeId) ?? ""}
@@ -1445,14 +1464,14 @@ export function PolaroidEntry({
   return (
     <main className="flex min-h-[100svh] flex-col overflow-x-hidden bg-[#e7f0f4] text-[#1e4d3a]" data-polaroid-flow={answers.themeId || "halloween"}>
       <header className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3 px-5 py-4 sm:px-7 md:px-10 md:py-5">
-        <Link href={selectedPet ? `/my/pets/${encodeURIComponent(selectedPet.petId)}` : "/choose"} className={`inline-flex min-h-11 w-fit items-center gap-2 rounded-md text-sm text-[#3e6554] transition hover:text-[#3e6274] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#55603a] sm:text-base ${bodyFont}`}>
+        <BackNavLink href={backHref} confirmLeave={confirmLeave} className={`inline-flex min-h-11 w-fit items-center gap-2 rounded-md text-sm text-[#3e6554] transition hover:text-[#3e6274] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#55603a] sm:text-base ${bodyFont}`}>
           <span aria-hidden="true" className="text-xl leading-none">←</span>
           <span>{t("seasonalPolaroid.flow.back")}</span>
-        </Link>
-        <div className="flex flex-col items-center text-[#1e4d3a]">
+        </BackNavLink>
+        <Link href={tabs.hrefs.home} onClick={(event) => { if (!confirmLeave()) event.preventDefault(); }} className="flex flex-col items-center text-[#1e4d3a]">
           <BrandMark className="h-8 w-8" />
           <p className="font-display-en text-center text-sm tracking-[0.06em]">SoulTrace</p>
-        </div>
+        </Link>
         <div className="justify-self-end"><LanguageToggle tone="paper" /></div>
       </header>
 
@@ -1765,7 +1784,7 @@ export function PolaroidEntry({
           </div>
         </div>
       ) : null}
-      <StoryTabbar current="create" {...storyTabProps(petFirstCopy(lang), null)} />
+      <StoryTabbar current="create" {...tabs} />
     </main>
   );
 }
@@ -1903,6 +1922,8 @@ function PolaroidGenerationExperience({
   onRegenerate,
   onStartOver,
   onRetry,
+  homeHref,
+  confirmLeave,
 }: {
   lang: Locale;
   t: (path: string) => string;
@@ -1930,7 +1951,10 @@ function PolaroidGenerationExperience({
   onRegenerate: () => void;
   onStartOver: () => void;
   onRetry: () => void;
+  homeHref: string;
+  confirmLeave: () => boolean;
 }) {
+  const withBack = useWithBack();
   const passed = status === "passed";
   const bodyFont = lang === "ko" ? "font-ko break-keep" : "font-display-en !tracking-normal";
   const loadingMessages = passed
@@ -1954,10 +1978,10 @@ function PolaroidGenerationExperience({
         <button type="button" onClick={onStartOver} className={`inline-flex min-h-11 w-fit items-center rounded-md text-sm text-[#3e6554] transition hover:text-[#3e6274] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#55603a] sm:text-base ${bodyFont}`}>
           {t("seasonalPolaroid.flow.back")}
         </button>
-        <div className="flex flex-col items-center text-[#1e4d3a]">
+        <Link href={homeHref} onClick={(event) => { if (!confirmLeave()) event.preventDefault(); }} className="flex flex-col items-center text-[#1e4d3a]">
           <BrandMark className="h-8 w-8" />
           <p className="font-display-en text-center text-sm tracking-[0.06em]">SoulTrace</p>
-        </div>
+        </Link>
         <div className="justify-self-end"><LanguageToggle tone="paper" /></div>
       </header>
 
@@ -2045,7 +2069,7 @@ function PolaroidGenerationExperience({
 
             <div className="mt-7 space-y-3 text-center">
               <Link
-                href={petId ? `/my-polaroids?petId=${encodeURIComponent(petId)}` : "/my-polaroids"}
+                href={withBack(petId ? `/my-polaroids?petId=${encodeURIComponent(petId)}` : "/my-polaroids")}
                 className={`inline-flex min-h-10 items-center justify-center text-sm font-medium text-[#3e6274] underline underline-offset-4 transition hover:text-[#3e6274] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#55603a] ${bodyFont}`}
               >
                 {t("seasonalPolaroid.generation.viewMyPolaroids")}
@@ -2065,7 +2089,7 @@ function PolaroidGenerationExperience({
         {mockMode ? <p className={`mt-5 rounded-full border border-[#d9c2b0] bg-[#f6ebe3] px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-[#3e6274] ${bodyFont}`}>{t("seasonalPolaroid.generation.mockBadge")}</p> : null}
         <button type="button" onClick={onStartOver} className={`mt-7 min-h-11 text-sm text-[#8a7866] underline underline-offset-4 transition hover:text-[#3e6274] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#55603a] ${bodyFont}`}>{t("seasonalPolaroid.generation.startOver")}</button>
       </section>
-      <StoryTabbar current="create" {...storyTabProps(petFirstCopy(lang), null)} />
+      <StoryTabbar current="create" {...storyTabProps(petFirstCopy(lang), petId, true, lifeStatusFromPolaroidStatus(status))} />
     </main>
   );
 }

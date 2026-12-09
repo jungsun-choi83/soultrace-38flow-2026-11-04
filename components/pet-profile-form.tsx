@@ -3,6 +3,7 @@
 import { useLocale } from "@/components/locale-provider";
 import { statusLabel } from "@/components/pet-first-home";
 import { StoryState } from "@/components/storybook/story-state";
+import { BackNavLink, useBackHref } from "@/components/storybook/story-back";
 import { splitPetNotes, type LifeStatus } from "@/lib/pet-first-archive";
 import { petCreationContinuePath } from "@/lib/auth-redirect";
 import { petFirstCopy } from "@/lib/storybook-copy";
@@ -35,6 +36,8 @@ export function PetProfileForm({
   const notes = splitPetNotes(initial?.traits ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<"profile" | "photo" | null>(initialError);
+  // Editing returns to the screen that opened the form, else the pet's profile.
+  const editReturnHref = useBackHref(petId ? `/my/pets/${encodeURIComponent(petId)}?pet=${encodeURIComponent(petId)}` : "/my/pets");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -69,7 +72,7 @@ export function PetProfileForm({
         setSaving(false);
         return;
       }
-      const saved = await response.json() as { petId: string };
+      const saved = await response.json() as { petId: string; lifeStatus?: string | null };
       const photo = data.get("photo");
       if (photo instanceof File && photo.size > 0) {
         const upload = new FormData();
@@ -87,14 +90,21 @@ export function PetProfileForm({
           if (mode === "create") {
             const params = new URLSearchParams({ photoError: "1" });
             if (continueTo) params.set("continueTo", continueTo);
-            router.push(`/my/pets/${encodeURIComponent(saved.petId)}/edit?${params.toString()}`);
+            // Replace the submitted form so browser back cannot submit it again.
+            router.replace(`/my/pets/${encodeURIComponent(saved.petId)}/edit?${params.toString()}`);
           }
           return;
         }
       }
       setSaving(false);
-      const continuation = petCreationContinuePath(continueTo, saved.petId);
-      router.push(continuation ?? `/dashboard?pet=${encodeURIComponent(saved.petId)}`);
+      const savedStatus = saved.lifeStatus ?? (typeof payload.lifeStatus === "string" ? payload.lifeStatus : null);
+      const continuation = petCreationContinuePath(continueTo, saved.petId, savedStatus);
+      // A new pet (also when its photo is retried on the edit form) becomes the
+      // active pet and opens its own Home; an edit returns where it was opened from.
+      const finishingCreate = mode === "create" || initialError === "photo";
+      const next = continuation ?? (finishingCreate ? `/dashboard?pet=${encodeURIComponent(saved.petId)}` : editReturnHref);
+      // Replace the submitted form so browser back cannot submit it again.
+      router.replace(next);
       router.refresh();
     } catch {
       setSaving(false);
@@ -143,6 +153,7 @@ export function PetProfileForm({
       <button type="submit" disabled={saving} className="st-btn st-btn-primary w-full">
         {saving ? copy.saving : mode === "create" ? copy.startPetSpace : copy.editPet}
       </button>
+      {mode === "create" && continueTo ? <BackNavLink href={continueTo} className="st-btn st-btn-quiet inline-flex min-h-11 w-full items-center justify-center">{lang === "en" ? "Cancel and return to My Pets" : "취소하고 우리 아이로 돌아가기"}</BackNavLink> : null}
     </form>
   );
 }

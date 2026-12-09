@@ -49,8 +49,8 @@ test("gallery images reuse the authenticated private result endpoint", () => {
 
 test("gallery navigation is additive and does not alter generation actions", () => {
   assert.match(choose, /href=\{polaroidHref\}/);
-  assert.match(result, /href=\{petId \? `\/my-polaroids\?petId=/);
-  assert.match(result, /\/my-polaroids"\}/);
+  assert.match(result, /href=\{withBack\(petId \? `\/my-polaroids\?petId=/);
+  assert.match(result, /\/my-polaroids"\)\}/);
   assert.match(result, /onClick=\{onRegenerate\}/);
   assert.match(result, /onClick=\{onDownload\}/);
 });

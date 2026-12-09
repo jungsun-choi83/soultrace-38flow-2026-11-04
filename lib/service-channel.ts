@@ -50,6 +50,20 @@ export function isServiceChannelCompatible(
   return serviceChannelMode(channel) === mode;
 }
 
+/**
+ * True when a `ch` value names a valid channel whose letter flow differs from the
+ * selected pet's saved status. The pet's status wins: that letter opens on the
+ * pet's own flow without the channel, and the partner code (`p`) is kept.
+ * A missing, repeated, or unknown `ch` never conflicts, as it is never applied.
+ */
+export function serviceChannelConflictsWithPet(
+  channelValue: unknown,
+  lifeStatus: LetterMode,
+): boolean {
+  const channel = parseServiceChannel(channelValue);
+  return channel !== null && serviceChannelMode(channel) !== lifeStatus;
+}
+
 /** Funeral is retained only as a legacy routing alias for the normal memorial flow. */
 export function isCustomizedServiceChannel(
   channel: ServiceChannel | null | undefined,
