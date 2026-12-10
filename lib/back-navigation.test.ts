@@ -46,10 +46,12 @@ test("Family, Walks and Beam information get the existing back arrow", () => {
 test("pet-aware fallbacks replace bare /dashboard and /choose backs", () => {
   assert.match(read("components/account-settings.tsx"), /<StoryBrandHeader backHref=\{storyHomeHref\(petId \?\? null, true, lifeStatus \?\? null\)\}/);
   assert.match(read("components/pet-roster.tsx"), /<StoryBrandHeader backHref=\{storyHomeHref\(contextPetId, true, active\?\.lifeStatus \?\? null\)\}/);
-  assert.match(read("components/pet-first-memory.tsx"), /<StoryBrandHeader backHref=\{homeHref\} homeHref=\{homeHref\}/);
+  // The recording screen returns to the pet's Memories (its `back` wins); Home stays pet-aware.
+  assert.match(read("components/pet-first-memory.tsx"), /<StoryBrandHeader backHref=\{memoriesBase\} homeHref=\{homeHref\}/);
   assert.match(read("components/memorial-space.tsx"), /<StoryBrandHeader backHref=\{storyHomeHref\(petId, true, "memorial"\)\}/);
   assert.match(read("components/pet-first-profile.tsx"), /backHref=\{`\/my\/pets\?pet=\$\{encodeURIComponent\(activePetId \?\? petId\)\}`\}/);
-  assert.match(read("components/beam-scene-preview.tsx"), /backHref=\{`\/my\/pets\/\$\{encodeURIComponent\(petId\)\}\/memories#album`\}/);
+  // Beam's fallback is the pet's Memories (the old Album address now redirects there).
+  assert.match(read("components/beam-scene-preview.tsx"), /backHref=\{memoriesMonthHref\(petId\)\}/);
   assert.match(read("components/collar-studio.tsx"), /step === "hub" \? storyHomeHref\(petId, true, homeStatus\)/);
   assert.match(read("components/device-living-only.tsx"), /href=\{petHomeHref\(petId, lifeStatus\)\}/);
   assert.match(read("components/memorial-space.tsx"), /href=\{petHomeHref\(petId, lifeStatus\)\}/);
@@ -108,7 +110,7 @@ test("pets without a status keep their id and go to the status choice", () => {
   assert.match(read("components/living-home.tsx"), /const homeStatus = selected\?\.lifeStatus === "unspecified" \? "unspecified" : "living";/);
   assert.match(read("components/memorial-home.tsx"), /const homeStatus = selected\?\.lifeStatus === "unspecified" \? "unspecified" : "memorial";/);
   assert.match(read("lib/collar-route-pet.ts"), /lifeStatus: result\.profile\.lifeStatus/);
-  assert.match(read("components/pet-first-memory.tsx"), /<Link href=\{homeHref\} className="st-btn st-btn-primary mt-4 w-full">\{copy\.tabs\.home\}<\/Link>/);
+  assert.match(read("components/pet-first-memory.tsx"), /const homeHref = storyHomeHref\(petId, true, status\)/);
 });
 
 test("a full back chain: Home → My Pets → Settings → Family unwinds one screen at a time", () => {

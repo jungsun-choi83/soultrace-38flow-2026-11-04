@@ -99,7 +99,8 @@ test("every page that requires an account sends the whole address to sign-in", (
     ["app/my/pets/new/page.tsx", /redirect\(authEntryForPage\("\/my\/pets\/new", params\)\)/],
     ["app/my/pets/review/page.tsx", /redirect\(authEntryForPage\("\/my\/pets\/review", await searchParams\)\)/],
     ["app/my/pets/[petId]/edit/page.tsx", /redirect\(authEntryForPage\(`\/my\/pets\/\$\{petId\}\/edit`, query\)\)/],
-    ["app/my/pets/[petId]/memories/page.tsx", /redirect\(authEntryForPage\(`\/my\/pets\/\$\{petId\}\/memories`, query\)\)/],
+    // The old Album now opens the pet's Memories; signed out, sign-in returns there.
+    ["app/my/pets/[petId]/memories/page.tsx", /redirect\(authEntryPath\(target\)\)/],
     ["app/my/pets/[petId]/memories/record/page.tsx", /redirect\(authEntryForPage\(`\/my\/pets\/\$\{petId\}\/memories\/record`, await searchParams\)\)/],
     ["lib/family-page.ts", /redirect\(authEntryForPage\(familyPagePath\(null, page\), params\)\)/],
     ["lib/pet-walks-page.ts", /redirect\(authEntryForPage\(walkPagePath\(null, page\), params\)\)/],

@@ -22,7 +22,8 @@ test("implemented ZIP screens stay on distinct consumer routes", () => {
   assert.match(auth, /createPasswordAccount/);
   assert.match(form, /helloLittle|setupTitle/);
   assert.match(dashboard, /CustomerDashboard|walkTitle/);
-  assert.match(memory, /memoryTabRecord/);
+  // The recording screen ("Keep today's memory"); the Album tabs are gone.
+  assert.match(memory, /copy\.composeTitle/);
   assert.doesNotMatch(roster, /profileSpace/);
   assert.match(roster, /StoryBrandHeader/);
   assert.match(settings, /settingsNotifyMemorial/);
@@ -51,7 +52,6 @@ test("추억 and 내 아이 are no longer the same screen", () => {
 
 test("P2 ZIP screens stay planned cards without checkout or grief alerts", () => {
   assert.match(dashboard, /copy\.soon/);
-  assert.match(memory, /copy\.plannedFamily/);
   assert.match(settings, /copy\.off/);
   assert.doesNotMatch(`${dashboard}${memory}${settings}${roster}`, /href=["']\/(?:walk|family|premium)/);
   assert.doesNotMatch(`${settings}${dashboard}`, /checkout|tosspayments|결제하기/);

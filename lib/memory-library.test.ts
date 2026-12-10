@@ -239,7 +239,6 @@ test("saved polaroids join the month folder for the Seoul month they were made, 
   assert.equal(items[0]?.happenedOn, "2026-11-18");
   assert.equal(items[0]?.assets[0]?.url, "/api/account-result/seasonal-polaroid?resultId=nov");
   assert.match(readFileSync("components/memories-archive.tsx", "utf8"), /polaroidLibraryItems\(body\.polaroids/);
-  assert.match(readFileSync("components/pet-first-memory.tsx", "utf8"), /polaroidLibraryItems\(body\.polaroids/);
   assert.match(readFileSync("lib/pet-first-archive-data.ts", "utf8"), /seasonal_polaroid_results/);
 });
 

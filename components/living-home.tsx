@@ -12,7 +12,7 @@ import {
   entryHomePath,
   petsOnBranch,
 } from "@/lib/entry-branch";
-import { memoriesMonthHref } from "@/lib/memory-library";
+import { memoriesMonthHref, memoryRecordHref } from "@/lib/memory-library";
 import { daysTogether, seoulToday } from "@/lib/pet-first-archive";
 import type { HomePet, HomeRecent } from "@/lib/pet-first-archive-data";
 import { POSE_ART } from "@/lib/pose-art";
@@ -90,7 +90,10 @@ export function LivingHome({
   // An unset pet shown here keeps its own status for Home: never assumed living.
   const homeStatus = selected?.lifeStatus === "unspecified" ? "unspecified" : "living";
   const withBack = useWithBack();
-  const importHref = petId ? `/memories?pet=${encodeURIComponent(petId)}` : "/memories";
+  // "Bring in photos" is "Keep today's memory" (owner); otherwise the pet's Memories.
+  const importHref = petId
+    ? signedIn && selected?.access !== "family" ? withBack(memoryRecordHref(petId)) : memoriesMonthHref(petId)
+    : "/memories";
   const monthlyHref = memoriesMonthHref(petId);
   const createHref = petId ? `/create?pet=${encodeURIComponent(petId)}&branch=living` : "/create?branch=living";
   // A pet shared with this user: letters, Polaroids and the collar stay the owner's.

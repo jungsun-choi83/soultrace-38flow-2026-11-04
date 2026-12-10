@@ -13,6 +13,7 @@ import {
   groupLibraryByMonthAndDay,
   isMoodJournalItem,
   letterHrefForPet,
+  memoriesMonthHref,
   moodJournalHref,
   polaroidHrefFromArchive,
   type MemoryLibraryItem,
@@ -81,7 +82,7 @@ export function MemorialSpace({ profile, today }: { profile: PetProfile; today: 
         </section>
 
         <nav className="mt-6 grid grid-cols-2 gap-2">
-          <QuietLink href={withBack(`/my/pets/${encodeURIComponent(petId)}/memories#album`)} label={copy.memorialAlbum} />
+          <QuietLink href={withBack(memoriesMonthHref(petId, null, "memorial"))} label={copy.memorialAlbum} />
           <QuietLink href={withBack(letterHref)} label={copy.rereadLetter} />
           <QuietLink href={withBack(polaroidHrefFromArchive(petId))} label={copy.makePolaroid} />
           <QuietLink href={withBack(moodJournalHref(petId))} label={copy.openMoodJournal} />

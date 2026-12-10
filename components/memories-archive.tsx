@@ -9,11 +9,16 @@ import { authEntryPath } from "@/lib/auth-redirect";
 import { entryHomePath } from "@/lib/entry-branch";
 import {
   beamSceneHref,
+  canOpenMemorialSpace,
   groupLibraryByMonthAndDay,
   isMoodJournalItem,
+  memorialSpaceHref,
   memoriesCategoryHref,
   memoriesHref,
   memoriesMonthHref,
+  memoriesTimelineHref,
+  memoryRecordHref,
+  moodJournalHref,
   letterHrefForPet,
   type MemoryFolderCategory,
   polaroidHrefFromArchive,
@@ -22,9 +27,11 @@ import {
   type SavedPolaroidMemory,
 } from "@/lib/memory-library";
 import { fetchMyPolaroids, myPolaroidImageUrl } from "@/lib/my-polaroids-client";
-import { isUuid, seoulToday, type LifeStatus } from "@/lib/pet-first-archive";
+import { describeMemoryDate, isSameDayLastYear, isUuid, MONTHLY_CARD_MIN_ENTRIES, seoulToday, timelineDay, timelineMonthKey, type LifeStatus } from "@/lib/pet-first-archive";
+import { MonthlyCard } from "@/components/pet-first-memory";
+import { familyPagePath } from "@/lib/pet-family";
 import { POSE_ART } from "@/lib/pose-art";
-import { petFirstCopy } from "@/lib/storybook-copy";
+import { fill, petFirstCopy, type PetFirstCopy } from "@/lib/storybook-copy";
 import { storyTabProps } from "@/lib/story-tabs";
 import { captureVideoPoster } from "@/lib/video-poster-client";
 import Link from "next/link";
@@ -114,7 +121,8 @@ type MemoriesView = {
 };
 
 /** What each screen asks the server for. The folder index needs counts only; a folder needs its own kind. */
-function memoryScopeFor(view: "archive" | "months", category: MemoryFolderCategory | null): MemoryScope {
+function memoryScopeFor(view: "archive" | "months" | "timeline", category: MemoryFolderCategory | null): MemoryScope {
+  // The timeline shows written stories too, so it reads the whole archive.
   if (view !== "months") return "all";
   if (!category) return "summary";
   return category === "photo" || category === "video" ? category : "meta";
@@ -229,7 +237,7 @@ export function MemoriesArchive({
   viewerKey?: string | null;
   pets: MemoriesPet[];
   selectedPetId: string | null;
-  view?: "archive" | "months";
+  view?: "archive" | "months" | "timeline";
   month?: string | null;
   category?: MemoryFolderCategory | null;
   branch?: "living" | "memorial" | null;
@@ -410,12 +418,14 @@ export function MemoriesArchive({
       viewerActions.push({ kind: "collar", href: use.href, label: viewerCopy.collar, collarReturn: use.mode === "replace" });
     }
   }
-  const folderView = view === "months";
+  // The folder page and the timeline share the unified Memories layout.
+  const folderView = view === "months" || view === "timeline";
   const homeBranch = pet?.lifeStatus === "memorial" || (branch === "memorial" && pet?.lifeStatus !== "living") ? "memorial" : "living";
   const homeHref = entryHomePath(homeBranch, homeBranch === "memorial" && pet?.lifeStatus === "living" ? null : pet?.petId ?? null);
   const folderLang = lang === "en" ? "en" : "ko";
 
   function petArchiveHref(petId: string) {
+    if (view === "timeline") return memoriesTimelineHref(petId, homeBranch);
     if (folderView && category) return memoriesCategoryHref(petId, category, homeBranch);
     if (folderView) return memoriesMonthHref(petId, null, homeBranch);
     return memoriesHref(petId);
@@ -554,6 +564,38 @@ export function MemoriesArchive({
     if (selected) closeViewer();
   }
 
+  async function patchItem(item: MemoryLibraryItem, patch: { title?: string | null; place?: string | null; happenedOn?: string | null; favorite?: boolean }) {
+    if (!pet || !item.deletable) return;
+    setSaveError(false);
+    const response = await fetch(`/api/my/pets/${pet.petId}/memories`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ entryId: item.entryId, ...patch }),
+    });
+    if (!response.ok) {
+      setSaveError(true);
+      return;
+    }
+    forgetPetMemories(pet.petId);
+    setItems((current) => current.map((entry) => (entry.entryId === item.entryId ? { ...entry, ...patch } : entry)));
+  }
+
+  async function removeItem(item: MemoryLibraryItem) {
+    if (!pet || !item.deletable) return;
+    if (!window.confirm(copy.deleteConfirm)) return;
+    const response = await fetch(`/api/my/pets/${pet.petId}/memories`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ entryId: item.entryId }),
+    });
+    if (!response.ok) {
+      setSaveError(true);
+      return;
+    }
+    forgetPetMemories(pet.petId);
+    setItems((current) => current.filter((entry) => entry.entryId !== item.entryId));
+  }
+
   const showLandingHero = !folderView && (access === "guest" || (access === "owner" && !pet));
 
   return (
@@ -585,7 +627,29 @@ export function MemoriesArchive({
       ) : (
       <main className={`min-h-0 w-full flex-1 overflow-y-auto pb-8 pt-5 ${folderView ? "mx-0 max-w-none px-0" : "mx-auto max-w-[430px] px-4"}`}>
         {pet ? <div className={folderView ? "mx-auto max-w-[430px] px-4" : ""}><PetContextSelector pets={pets} selectedPetId={pet.petId} statusLabels={{ living: lang === "en" ? "Living with me" : "곁에 있어요", memorial: lang === "en" ? "In memory" : "추억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage all pets" : "모든 아이 관리"} manageHref={`/my/pets?pet=${encodeURIComponent(pet.petId)}`} hrefFor={(item) => petArchiveHref(item.petId)} onNavigate={openPet} /> </div> : null}
-        {folderView ? (
+        {view === "timeline" ? (
+          <MemoryTimeline
+            lang={folderLang}
+            copy={copy}
+            items={items}
+            media={visible}
+            petId={pet?.petId ?? null}
+            petName={pet?.petName ?? ""}
+            lifeStatus={pet?.lifeStatus ?? null}
+            branch={homeBranch}
+            loading={loading}
+            canEdit={canEdit}
+            favoritesOnly={favoritesOnly}
+            onFavoritesOnly={setFavoritesOnly}
+            saveError={saveError}
+            onOpen={openViewer}
+            onPatch={(item, patch) => void patchItem(item, patch)}
+            onRemove={(item) => void removeItem(item)}
+            pendingHref={pendingHref}
+            onStay={() => setPendingHref(null)}
+          />
+        ) : null}
+        {view === "months" ? (
           <MonthFolders
             lang={folderLang}
             media={visible}
@@ -593,6 +657,7 @@ export function MemoriesArchive({
             petName={pet?.petName ?? ""}
             homeHref={homeHref}
             branch={homeBranch}
+            lifeStatus={pet?.lifeStatus ?? null}
             category={category}
             letters={letters}
             summary={summary}
@@ -1026,6 +1091,7 @@ function MonthFolders({
   petName,
   homeHref,
   branch,
+  lifeStatus = null,
   category,
   letters,
   summary,
@@ -1042,6 +1108,7 @@ function MonthFolders({
   petName: string;
   homeHref: string;
   branch: "living" | "memorial";
+  lifeStatus?: LifeStatus | null;
   category: MemoryFolderCategory | null;
   letters: JourneyLetter[];
   summary: FolderSummary | null;
@@ -1052,6 +1119,10 @@ function MonthFolders({
 }) {
   const copy = FOLDER_COPY[lang];
   const labels = CATEGORY_LABEL[lang];
+  const unified = UNIFIED_COPY[lang];
+  const withBack = useWithBack();
+  // "Keep today's memory" opens the recording screen, which returns here when saved.
+  const recordHref = canAdd && petId ? withBack(memoryRecordHref(petId)) : null;
 
   if (category) {
     const categoryHits = category === "letter" ? [] : media.filter((hit) => mediaCategory(hit) === category);
@@ -1075,8 +1146,8 @@ function MonthFolders({
         {!loading && count === 0 ? (
           <div className="px-4">
             <p className="text-sm leading-6 text-[#1e4d3a]">{category === "letter" ? (lang === "ko" ? "아직 편지가 없어요." : "No letters yet.") : category === "polaroid" ? (lang === "ko" ? "아직 폴라로이드가 없어요." : "No polaroids yet.") : copy.emptyOpen}</p>
-            {canAdd && (category === "photo" || category === "video") ? (
-              <Link href={memoriesHref(petId, branch)} className="st-btn st-btn-forest mt-3 w-full">{copy.importLabel}</Link>
+            {recordHref && (category === "photo" || category === "video") ? (
+              <Link href={recordHref} className="st-btn st-btn-forest mt-3 w-full">{copy.importLabel}</Link>
             ) : null}
           </div>
         ) : null}
@@ -1126,21 +1197,327 @@ function MonthFolders({
   return (
     <section data-testid="memory-folders" className="mx-auto w-full max-w-[430px]">
       <header className="px-4">
-        <Link href={homeHref} aria-label={copy.back} className="inline-flex size-11 items-center justify-center text-[#1e4d3a]">
+        {/* Back where Memories was opened from (a pet's profile, Home…), else Home. */}
+        <BackFromUrlLink fallback={homeHref} ariaLabel={copy.back} className="inline-flex size-11 items-center justify-center text-[#1e4d3a]">
           <BackIcon />
-        </Link>
+        </BackFromUrlLink>
         <h1 className="st-headline mt-3 text-[1.7rem] font-semibold text-[#1e4d3a]">
           {lang === "ko" ? "추억" : "Memories"}
         </h1>
+        {petName ? <p className="mt-1 text-sm text-[#3e6274]">{unified.subtitle(petName)}</p> : null}
       </header>
       {pendingHref ? <div className="px-4"><DraftSwitch href={pendingHref} lang={lang} onStay={onStay} /></div> : null}
+      {recordHref ? (
+        <div className="mt-5 px-4">
+          <Link href={recordHref} data-testid="keep-today" className="flex items-center justify-between gap-3 rounded-[20px] border border-[#ead6c4] bg-[#f6ebe3] px-4 py-4 text-[#1e4d3a] shadow-[0_14px_28px_-16px_rgba(30,77,58,0.55)]">
+            <span className="min-w-0">
+              <span className="block text-[1.05rem] font-semibold leading-snug">{unified.keepTitle}</span>
+              <span className="mt-1 block text-sm leading-5">{unified.keepBody}</span>
+            </span>
+            <span aria-hidden="true" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#55603a] text-2xl leading-none text-[#f6ebe3]">+</span>
+          </Link>
+        </div>
+      ) : null}
       {loading ? <p className="mt-6 px-4 text-sm text-[#1e4d3a]">{copy.loading}</p> : (
         <CategoryFolderGrid petId={petId} branch={branch} lang={lang} hits={media} letters={letters} summary={summary} className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 px-4" />
       )}
+      {petId ? (
+        <div className="mt-7 grid gap-2 border-t border-[#e4dcd0] px-4 pt-5">
+          <MemoryRow href={withBack(memoriesTimelineHref(petId, branch))} title={unified.timeline} body={unified.timelineBody} />
+          <h2 className="mt-4 text-sm font-semibold text-[#1e4d3a]">{unified.together}</h2>
+          <MemoryRow href={withBack(familyPagePath(petId))} title={unified.family} body={unified.familyBody} />
+          {canAdd && canOpenMemorialSpace(lifeStatus ?? "unspecified") ? (
+            <>
+              <MemoryRow href={withBack(memorialSpaceHref(petId))} title={unified.hall} body={unified.hallBody} />
+              <MemoryRow href={withBack(moodJournalHref(petId))} title={unified.mood} body={unified.moodBody} />
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }
 
+
+const UNIFIED_COPY = {
+  ko: {
+    subtitle: (name: string) => `${name} · 작은 순간까지 함께 간직해요.`,
+    keepTitle: "오늘의 기억 남기기",
+    keepBody: "사진, 영상, 또는 짧은 글",
+    timeline: "추억 타임라인",
+    timelineBody: "사진, 영상, 글을 날짜순으로",
+    together: "함께하기",
+    family: "가족과 함께",
+    familyBody: "가족 공유와 함께 나누는 추억",
+    hall: "추모관",
+    hallBody: "원할 때만 조용히 열어요",
+    mood: "마음 일기",
+    moodBody: "오늘의 마음을 적어 두어요",
+    timelineLead: "사진, 영상, 글을 날짜순으로 모았어요.",
+    record: "추억 기록하기",
+    favorites: "즐겨찾기",
+    empty: "아직 기록이 없어요. 준비되면 첫 순간을 남겨 보세요.",
+    emptyFavorites: "즐겨찾기한 기록이 아직 없어요.",
+    saveError: "변경 내용을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.",
+    video: "동영상",
+  },
+  en: {
+    subtitle: (name: string) => `${name} · Every little moment, kept together.`,
+    keepTitle: "Keep today's memory",
+    keepBody: "Photo, video or a few words",
+    timeline: "Memory timeline",
+    timelineBody: "Photos, videos and stories in date order",
+    together: "Together",
+    family: "With family",
+    familyBody: "Family sharing and shared memories",
+    hall: "Memorial hall",
+    hallBody: "Open only when you want to",
+    mood: "Mood journal",
+    moodBody: "Write down how today feels",
+    timelineLead: "Photos, videos and stories, in date order.",
+    record: "Record a memory",
+    favorites: "Favorites",
+    empty: "No memories yet. Keep your first moment when you are ready.",
+    emptyFavorites: "No favorite memories yet.",
+    saveError: "The change could not be saved. Please try again shortly.",
+    video: "Video",
+  },
+} as const;
+
+function MemoryRow({ href, title, body }: { href: string; title: string; body: string }) {
+  return (
+    <Link href={href} className="flex min-h-14 items-center justify-between gap-3 rounded-[16px] border border-[#ead6c4] bg-[#f6ebe3] px-4 py-3 text-[#1e4d3a]">
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-semibold">{title}</span>
+        <span className="mt-0.5 block truncate text-xs">{body}</span>
+      </span>
+      <span aria-hidden="true" className="shrink-0 text-lg">›</span>
+    </Link>
+  );
+}
+
+type MemoryPatch = { title?: string | null; place?: string | null; happenedOn?: string | null; favorite?: boolean };
+
+/**
+ * The memory timeline: photos, videos and written stories from the same memory
+ * records, newest first. Polaroids stay in Polaroids and AI Letters in Letters.
+ * Photos and videos use the gallery's small copies and open the same viewer.
+ */
+function MemoryTimeline({
+  lang,
+  copy,
+  items,
+  media,
+  petId,
+  petName,
+  lifeStatus,
+  branch,
+  loading,
+  canEdit,
+  favoritesOnly,
+  onFavoritesOnly,
+  saveError,
+  onOpen,
+  onPatch,
+  onRemove,
+  pendingHref,
+  onStay,
+}: {
+  lang: "ko" | "en";
+  copy: PetFirstCopy;
+  items: MemoryLibraryItem[];
+  media: MediaHit[];
+  petId: string | null;
+  petName: string;
+  lifeStatus: LifeStatus | null;
+  branch: "living" | "memorial";
+  loading: boolean;
+  canEdit: boolean;
+  favoritesOnly: boolean;
+  onFavoritesOnly: (value: boolean) => void;
+  saveError: boolean;
+  onOpen: (hit: MediaHit) => void;
+  onPatch: (item: MemoryLibraryItem, patch: MemoryPatch) => void;
+  onRemove: (item: MemoryLibraryItem) => void;
+  pendingHref: string | null;
+  onStay: () => void;
+}) {
+  const unified = UNIFIED_COPY[lang];
+  const withBack = useWithBack();
+  const [showMonthly, setShowMonthly] = useState(false);
+  const records = items.filter((item) => item.origin !== "polaroid" && !isMoodJournalItem(item));
+  const shown = favoritesOnly ? records.filter((item) => item.favorite) : records;
+  const months = groupLibraryByMonthAndDay(shown);
+  const today = seoulToday();
+  const monthKey = today.slice(0, 7);
+  const monthEntries = records.filter((item) => timelineMonthKey(item) === monthKey);
+  const lastYear = records.filter((item) => isSameDayLastYear(item, today));
+  const letterHref = petId && lifeStatus ? withBack(letterHrefForPet(lifeStatus, petId)) : null;
+
+  const entry = (item: MemoryLibraryItem, keyPrefix = "") => (
+    <TimelineEntry
+      key={`${keyPrefix}${item.origin}-${item.entryId}`}
+      item={item}
+      copy={copy}
+      lang={lang}
+      petName={petName}
+      hits={media.filter((hit) => hit.item.entryId === item.entryId)}
+      canEdit={canEdit && item.deletable}
+      letterHref={canEdit ? letterHref : null}
+      onOpen={onOpen}
+      onPatch={(patch) => onPatch(item, patch)}
+      onRemove={() => onRemove(item)}
+    />
+  );
+
+  return (
+    <section data-testid="memory-timeline" className="mx-auto grid w-full max-w-[430px] gap-4">
+      <div className="flex items-start gap-3 px-4">
+        <BackFromUrlLink fallback={memoriesMonthHref(petId, null, branch)} ariaLabel={FOLDER_COPY[lang].back} className="inline-flex size-11 shrink-0 items-center justify-center text-[#1e4d3a]">
+          <BackIcon />
+        </BackFromUrlLink>
+        <div className="min-w-0 pt-0.5">
+          <h1 className="text-[1.55rem] font-semibold leading-tight text-[#1e4d3a]">{unified.timeline}</h1>
+          <p className="mt-2 text-sm text-[#1e4d3a]">{unified.timelineLead}</p>
+        </div>
+      </div>
+      {pendingHref ? <div className="px-4"><DraftSwitch href={pendingHref} lang={lang} onStay={onStay} /></div> : null}
+      <div className="flex flex-wrap gap-2 px-4">
+        {canEdit && petId ? <Link href={withBack(memoryRecordHref(petId))} className="st-btn st-btn-forest min-h-11">＋ {unified.record}</Link> : null}
+        {!loading && records.length ? (
+          <button type="button" aria-pressed={favoritesOnly} onClick={() => onFavoritesOnly(!favoritesOnly)} className={`st-btn min-h-11 ${favoritesOnly ? "st-btn-sage" : "st-btn-quiet"}`}>
+            {unified.favorites}
+          </button>
+        ) : null}
+      </div>
+      {saveError ? <p role="alert" className="px-4 text-sm text-[#8a4b32]">{unified.saveError}</p> : null}
+      {loading ? <p className="px-4 text-sm text-[#1e4d3a]">{FOLDER_COPY[lang].loading}</p> : null}
+      {!loading && !shown.length ? (
+        <p data-testid="memories-empty" className="px-4 text-sm leading-6 text-[#1e4d3a]">{favoritesOnly && records.length ? unified.emptyFavorites : unified.empty}</p>
+      ) : null}
+
+      {!loading && records.length && !favoritesOnly ? (
+        <section aria-labelledby="timeline-month" className="px-4">
+          <h2 id="timeline-month" className="text-sm font-semibold text-[#1e4d3a]">{copy.thisMonth}</h2>
+          <p className="mt-1 text-xs text-[#1e4d3a]">{fill(copy.monthlyCount, { COUNT: monthEntries.length })}</p>
+          {monthEntries.length >= MONTHLY_CARD_MIN_ENTRIES ? (
+            <>
+              <button type="button" aria-expanded={showMonthly} onClick={() => setShowMonthly((open) => !open)} className="st-btn st-btn-quiet mt-2 min-h-11">
+                {showMonthly ? copy.monthlyHide : copy.monthlyCreate}
+              </button>
+              {showMonthly ? <MonthlyCard copy={copy} petName={petName} monthKey={monthKey} lang={lang} entries={monthEntries} /> : null}
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
+      {!loading && lastYear.length && !favoritesOnly ? (
+        <section aria-labelledby="timeline-last-year" className="px-4">
+          <h2 id="timeline-last-year" className="text-sm font-semibold text-[#1e4d3a]">{copy.lastYear}</h2>
+          <ul className="mt-1">{lastYear.map((item) => entry(item, "ly-"))}</ul>
+        </section>
+      ) : null}
+
+      {!loading ? (
+        <div className="grid gap-6 px-4">
+          {months.map((monthGroup) => (
+            <section key={monthGroup.key}>
+              <h2 className="text-sm font-semibold text-[#1e4d3a]">{folderTitle(monthGroup.key, lang)}</h2>
+              {monthGroup.days.map((day) => (
+                <ul key={day.key} className="mt-1">
+                  {day.items.map((item) => entry(item))}
+                </ul>
+              ))}
+            </section>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function TimelineEntry({
+  item,
+  copy,
+  lang,
+  petName,
+  hits,
+  canEdit,
+  letterHref,
+  onOpen,
+  onPatch,
+  onRemove,
+}: {
+  item: MemoryLibraryItem;
+  copy: PetFirstCopy;
+  lang: "ko" | "en";
+  petName: string;
+  hits: MediaHit[];
+  canEdit: boolean;
+  letterHref: string | null;
+  onOpen: (hit: MediaHit) => void;
+  onPatch: (patch: MemoryPatch) => void;
+  onRemove: () => void;
+}) {
+  const story = !hits.length;
+  return (
+    <li className="mt-3 border-t border-[#e4dcd0] pt-3 text-[#1e4d3a]">
+      <p className="text-xs">
+        {describeMemoryDate(item.happenedOn) === "owner-entered" ? copy.chosenOn : copy.savedOn} {timelineDay(item)}
+        {item.place ? ` · ${item.place}` : ""}
+      </p>
+      {hits.length ? (
+        <ul className="mt-2 grid grid-cols-3 gap-1">
+          {hits.map((hit) => (
+            <li key={hit.assetId}>
+              <button type="button" aria-haspopup="dialog" data-asset-id={hit.assetId} onClick={() => onOpen(hit)} className="relative block w-full overflow-hidden bg-[#f4f0e8] focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#55603a]">
+                <MediaThumb hit={hit} alt={item.title || petName} label={UNIFIED_COPY[lang].video} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {item.title ? <p className="st-pen mt-2 text-lg leading-snug">{item.title}</p> : null}
+      {item.story ? <p className="mt-1 whitespace-pre-wrap text-sm leading-6">{item.story}</p> : null}
+      {item.origin === "legacy" ? <p className="mt-2 text-xs">{copy.legacyNote}</p> : null}
+      {canEdit || (story && letterHref) ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {story && letterHref ? <Link href={letterHref} className="st-btn st-btn-quiet min-h-11 px-3 text-xs">{copy.makeLetter}</Link> : null}
+          {canEdit ? (
+            <button type="button" aria-pressed={item.favorite} onClick={() => onPatch({ favorite: !item.favorite })} className="st-btn st-btn-quiet min-h-11 px-3 text-xs">
+              {item.favorite ? copy.favoriteRemove : copy.favoriteAdd}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {canEdit ? (
+        <details className="mt-2">
+          <summary className="min-h-11 cursor-pointer py-2 text-sm">{copy.editMemory}</summary>
+          <form
+            className="mt-2 space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              onPatch({
+                title: String(data.get("title") ?? "") || null,
+                place: String(data.get("place") ?? "") || null,
+                happenedOn: String(data.get("happenedOn") ?? "") || null,
+              });
+            }}
+          >
+            <input name="title" defaultValue={item.title ?? ""} maxLength={80} placeholder={copy.captionPlaceholder} aria-label={copy.captionLabel} className="st-field" />
+            <input name="place" defaultValue={item.place ?? ""} maxLength={80} placeholder={copy.placePlaceholder} aria-label={copy.placeLabel} className="st-field" />
+            <input name="happenedOn" type="date" defaultValue={item.happenedOn ?? ""} aria-label={copy.dateLabel} className="st-field" />
+            <button type="submit" className="st-btn st-btn-sage">{copy.saveEdit}</button>
+          </form>
+          <button type="button" onClick={onRemove} className="mt-2 inline-flex min-h-11 items-center text-sm underline-offset-4 hover:underline">
+            {copy.delete}
+          </button>
+        </details>
+      ) : null}
+    </li>
+  );
+}
 
 function DraftSwitch({ href, lang, onStay }: { href: string; lang: string; onStay: () => void }) {
   const ko = lang !== "en";
@@ -1181,7 +1558,7 @@ function groupLetters(letters: JourneyLetter[]) {
   return months;
 }
 
-function MediaThumb({ hit, alt }: { hit: MediaHit; alt: string }) {
+function MediaThumb({ hit, alt, label = "동영상" }: { hit: MediaHit; alt: string; label?: string }) {
   if (hit.kind === "video") {
     return (
       <>
@@ -1191,7 +1568,7 @@ function MediaThumb({ hit, alt }: { hit: MediaHit; alt: string }) {
         ) : (
           <VideoTile url={hit.url} />
         )}
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#10281f]/55 px-1.5 py-1 text-[10px] font-semibold text-[#f6ebe3]">동영상</span>
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#10281f]/55 px-1.5 py-1 text-[10px] font-semibold text-[#f6ebe3]">{label}</span>
       </>
     );
   }

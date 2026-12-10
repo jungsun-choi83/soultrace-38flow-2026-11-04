@@ -57,7 +57,8 @@ test("Living and Memorial homes keep each pet's memories and do not rebuild a mo
   const data = readFileSync("lib/pet-first-archive-data.ts", "utf8");
   assert.match(living, /memoriesMonthHref\(petId\)/);
   assert.match(memorial, /recentMemoriesForPet\(recent, petId\)/);
-  assert.match(memorial, /\/my\/pets\/\$\{encodeURIComponent\(petId\)\}\/memories#album/);
+  // "More" opens the pet's unified Memories (no longer the separate Album).
+  assert.match(memorial, /withBack\(memoriesMonthHref\(petId, null, "memorial"\)\)/);
   assert.match(memorial, /언제든 다시 꺼내는 추억/);
   assert.doesNotMatch(living, /groupMonths|item\.title \|\| item\.happenedOn \|\| item\.petName/);
   assert.doesNotMatch(memorial, /groupMonths|item\.title \|\| item\.happenedOn \|\| item\.petName/);
@@ -68,7 +69,8 @@ test("Living and Memorial homes keep each pet's memories and do not rebuild a mo
 test("Home photo-import shortcuts stay on the selected pet", () => {
   const living = readFileSync("components/living-home.tsx", "utf8");
   const memorial = readFileSync("components/memorial-home.tsx", "utf8");
-  assert.match(living, /\/memories\?pet=\$\{encodeURIComponent\(petId\)\}/);
+  // The owner's import card opens "Keep today's memory" for this pet.
+  assert.match(living, /withBack\(memoryRecordHref\(petId\)\)/);
   assert.match(memorial, /\/my\/pets\/\$\{encodeURIComponent\(petId\)\}\/memories\/record/);
   assert.doesNotMatch(living, /\/memories\/import\?pet=/);
   assert.doesNotMatch(memorial, /\/memories\/import\?pet=/);

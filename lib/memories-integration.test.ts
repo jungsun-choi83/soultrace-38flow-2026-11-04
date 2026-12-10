@@ -21,7 +21,6 @@ test("only pet-memory read failures make the timeline unavailable; Letter and Po
     "components/beam-scene-preview.tsx",
     "components/memorial-space.tsx",
     "components/memories-archive.tsx",
-    "components/pet-first-memory.tsx",
   ]) {
     assert.match(readFileSync(file, "utf8"), /body\.timeline/);
   }
@@ -50,7 +49,8 @@ test("editable memory details save story text through the owner and pet scoped p
 
 test("the Memory Polaroid handoff uses an owner-checked private image response and keeps picker fallback", () => {
   assert.match(memoriesArchive, /polaroidHrefFromArchive\(pet\.petId, selected\.item\.entryId, selected\.assetId\)/);
-  assert.match(petMemory, /polaroidHref=\{withBack\(polaroidHrefFromArchive\([\s\S]*item\.entryId[\s\S]*item\.assets\.find\(\(asset\) => asset\.contentType\.startsWith\("image\/"\)\)\?\.assetId/);
+  // Timeline photos open the same viewer, whose Polaroid action carries the entry and photo.
+  assert.match(memoriesArchive, /function TimelineEntry[\s\S]*data-asset-id=\{hit\.assetId\} onClick=\{\(\) => onOpen\(hit\)\}/);
   assert.match(polaroidMemoryPhotoRoute, /requireOwnedPet\(petId\)/);
   assert.match(polaroidMemoryPhotoRoute, /isMissingRelationError\(entryError\.code\)/);
   assert.match(polaroidMemoryPhotoRoute, /\.eq\("owner_user_id", access\.user\.id\)[\s\S]*\.eq\("pet_id", access\.pet\.pet_id\)/);

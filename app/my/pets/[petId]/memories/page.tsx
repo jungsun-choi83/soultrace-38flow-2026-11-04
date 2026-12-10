@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
-import { PetFirstMemory } from "@/components/pet-first-memory";
-import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
-import { authEntryForPage } from "@/lib/auth-redirect";
-import { isPetFirstArchiveEnabled, isUuid, seoulToday } from "@/lib/pet-first-archive";
-import { loadPetProfile } from "@/lib/pet-first-archive-data";
-import { resolvePetRole } from "@/lib/pet-family-server";
-import { memoriesMonthHref } from "@/lib/memory-library";
+import { authEntryPath } from "@/lib/auth-redirect";
+import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
+import { legacyAlbumHref } from "@/lib/memory-library";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
@@ -21,6 +17,12 @@ export const metadata: Metadata = {
   robots: noIndexRobots,
 };
 
+/**
+ * The old per-pet Album. Its Record, Collection and Together now live in the
+ * unified Memories page (with the timeline and the recording screen), so this
+ * address opens that page for the same pet, keeping its month and `back`.
+ * Owner and family permissions are applied there, as for the Memories tab.
+ */
 export default async function PetMemoriesPage({
   params,
   searchParams,
@@ -31,28 +33,10 @@ export default async function PetMemoriesPage({
   if (!isPetFirstArchiveEnabled()) notFound();
   const { petId } = await params;
   if (!isUuid(petId)) notFound();
-  const query = await searchParams;
-  const rawEntry = query.entry;
-  const entryId = Array.isArray(rawEntry) ? rawEntry[0] : rawEntry ?? null;
-  const rawPane = query.pane;
-  const paneValue = Array.isArray(rawPane) ? rawPane[0] : rawPane;
-  const returnPane = paneValue === "collection" || paneValue === "together" ? paneValue : "album";
-  const rawFolder = query.folder;
-  const folderValue = Array.isArray(rawFolder) ? rawFolder[0] : rawFolder;
-  const folderKey = folderValue && /^\d{4}-(0[1-9]|1[0-2])$/.test(folderValue) ? folderValue : null;
+  const target = legacyAlbumHref(petId, await searchParams);
 
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
-  if (!supabase || !user) redirect(authEntryForPage(`/my/pets/${petId}/memories`, query));
-
-  const result = await loadPetProfile(supabase, user.id, petId);
-  if (result.status === "unavailable") return <PetFirstUnavailable />;
-  if (result.status === "not_found") {
-    // This screen records and edits memories, so it stays the owner's. A family
-    // member opens the same pet's memories, view-only, in the Memories tab.
-    if ((await resolvePetRole(supabase, user.id, petId)) === "family") redirect(memoriesMonthHref(petId));
-    notFound();
-  }
-
-  return <PetFirstMemory key={`${entryId ?? "album"}-${returnPane}-${folderKey ?? "folders"}`} profile={result.profile} today={seoulToday()} view={entryId ? "detail" : "album"} entryId={entryId} returnPane={returnPane} folderKey={folderKey} />;
+  if (!supabase || !user) redirect(authEntryPath(target));
+  redirect(target);
 }

@@ -86,9 +86,8 @@ export function MemorialHome({
   // A pet shared with this user: memories are view-only in the Memories tab;
   // recording, the memorial hall and letters/Polaroids stay the owner's.
   const shared = selected?.access === "family";
-  const albumHref = shared && petId
-    ? memoriesMonthHref(petId, null, "memorial")
-    : petId ? withBack(`/my/pets/${encodeURIComponent(petId)}/memories#album`) : memoriesHref(null, "memorial");
+  // The pet's Memories (view-only for a shared pet); its back arrow returns here.
+  const albumHref = petId ? withBack(memoriesMonthHref(petId, null, "memorial")) : memoriesHref(null, "memorial");
   const importHref = signedIn ? recordHref : memoriesHref(petId, "memorial");
   const monthlyHref = memoriesMonthHref(petId, null, "memorial");
   const createHref = petId ? `/create?pet=${encodeURIComponent(petId)}&branch=memorial` : "/create?branch=memorial";

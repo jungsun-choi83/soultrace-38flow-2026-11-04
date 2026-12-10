@@ -257,3 +257,16 @@ export function collarUseHref(
   }
   return { href: withBack(face, gallery.here), mode: "push" };
 }
+
+/**
+ * Where a screen that finishes (a saved form) returns to: `screen`. When this
+ * screen was opened from `screen` (its `back` names it), that address is used with
+ * its own way back, so history can step back to it; otherwise `screen` opens with
+ * this screen's way back. The finished screen itself is never kept as a way back.
+ */
+export function returnToScreenHref(screen: string, back: string | string[] | null | undefined): string {
+  const origin = safeBackPath(back ?? null);
+  if (!origin) return screen;
+  if (backRouteKey(origin) === backRouteKey(screen)) return origin;
+  return withBack(screen, origin);
+}

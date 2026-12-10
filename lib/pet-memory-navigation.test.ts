@@ -19,8 +19,9 @@ test("My Pets opens a pet profile and keeps profile details separate from the Me
   assert.match(profile, /StoryTabbar current="pet"/);
   assert.match(profile, /window\.location\.hash === "#album"/);
   assert.match(profile, /window\.location\.hash === "#compose"/);
-  assert.match(profile, /\/memories#album/);
-  assert.match(profile, /\/memories\/record/);
+  // "Open the album" and the old #album hash open the pet's unified Memories; #compose records.
+  assert.match(profile, /const albumHref = memoriesMonthHref\(petId\)/);
+  assert.match(profile, /\? memoryRecordHref\(petId\)/);
 });
 
 test("the pet Memories route scopes by the selected owner pet and separates Album, Record, and Detail screens", () => {
