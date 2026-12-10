@@ -40,7 +40,8 @@ test("four tabs stay home, memories, create, and pet", () => {
   assert.equal(storyTabHrefs("pet-1", false, "living").memories, "/memories?pet=pet-1&view=months");
   assert.match(petRoster, /\/my\/pets\/new\?\$\{new URLSearchParams/);
   assert.match(petMemory, /<StoryTabbar current="memories"/);
-  assert.match(petMemory, /<section id="album"/);
+  // The recording screen keeps its compose section; the album list moved to the Memories timeline.
+  assert.match(petMemory, /<section id="compose"/);
   assert.doesNotMatch(readFileSync("app/memories/page.tsx", "utf8"), /LifeArchiveAccessRequired|eternal-beam-access/);
   assert.match(readFileSync("app/life-archive/page.tsx", "utf8"), /LifeArchiveAccessRequired/);
   assert.match(readFileSync("components/memories-archive.tsx", "utf8"), /아직 기록한 추억이 없어요/);

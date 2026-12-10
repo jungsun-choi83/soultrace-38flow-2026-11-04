@@ -361,8 +361,9 @@ test("shared pets keep their own Home, Memories and My Pets with owner-only cont
 });
 
 test("the Together section opens Family Sharing", () => {
-  const memory = read("components/pet-first-memory.tsx");
-  assert.match(memory, /<Link href=\{withBack\(familyPagePath\(petId\)\)\} className="st-btn st-btn-quiet mt-3 w-full">/);
+  // Memories → Together → "With family" opens Family Sharing for this pet.
+  const memories = read("components/memories-archive.tsx");
+  assert.match(memories, /<h2[^>]*>\{unified\.together\}<\/h2>\s*<MemoryRow href=\{withBack\(familyPagePath\(petId\)\)\} title=\{unified\.family\}/);
 });
 
 // ---------------------------------------------------------------------------
@@ -402,8 +403,8 @@ test("no duplicate family or walk entry points on My Pets and the profile", () =
   const living = read("components/living-home.tsx");
   assert.match(living, /<Link href=\{withBack\(walkPagePath\(petId\)\)\}[^>]*>\{activityLabel\}<\/Link>/);
   assert.match(living, /\{shared && petId \? \(\s+<Link href=\{withBack\(walkPagePath\(petId, "start"\)\)\}[\s\S]*?\{copy\.activity\}/);
-  // The Together section keeps its family card, now working instead of "soon".
-  assert.match(read("components/pet-first-memory.tsx"), /href=\{withBack\(familyPagePath\(petId\)\)\}/);
+  // The Together section (now on the unified Memories page) keeps its family entry.
+  assert.match(read("components/memories-archive.tsx"), /href=\{withBack\(familyPagePath\(petId\)\)\}/);
 });
 
 test("no outdated note says family sharing is not open", () => {

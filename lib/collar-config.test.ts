@@ -156,7 +156,8 @@ test("memorial home hides walk and collar prompts", () => {
   // which still calls canOpenMemorialSpace (see lib/memory-library.test.ts).
   // This screen keeps the equivalent inline gate on the same life status.
   assert.match(memory, /status === "memorial"/);
-  assert.match(memory, /memorialSpaceHref\(petId\)/);
+  // The memorial hall link moved from the old Album to the unified Memories page.
+  assert.match(readFileSync("components/memories-archive.tsx", "utf8"), /canOpenMemorialSpace\(lifeStatus \?\? "unspecified"\)[\s\S]*memorialSpaceHref\(petId\)/);
   assert.doesNotMatch(memory, /\/my\/device\?pet=/);
   assert.doesNotMatch(memory, /href=["']\/my\/collar["']/);
 });

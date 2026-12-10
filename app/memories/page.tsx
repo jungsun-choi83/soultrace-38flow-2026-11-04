@@ -5,6 +5,8 @@ import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { memoriesMonthHref } from "@/lib/memory-library";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -25,7 +27,8 @@ export default async function MemoriesPage({
   const requested = Array.isArray(raw) ? raw[0] : raw ?? null;
   const requestedPetId = requested && isUuid(requested) ? requested : null;
   const viewRaw = params.view;
-  const view = (Array.isArray(viewRaw) ? viewRaw[0] : viewRaw) === "months" ? "months" : "archive";
+  const viewValue = Array.isArray(viewRaw) ? viewRaw[0] : viewRaw;
+  const view = viewValue === "months" || viewValue === "timeline" ? viewValue : "archive";
   const monthRaw = params.month;
   const monthValue = Array.isArray(monthRaw) ? monthRaw[0] : monthRaw;
   const month = monthValue && /^\d{4}-\d{2}$/.test(monthValue) ? monthValue : null;
@@ -61,5 +64,15 @@ export default async function MemoriesPage({
     ?? (branch === "memorial"
       ? pets.find((pet) => pet.lifeStatus === "memorial") ?? null
       : pets[0] ?? null);
+  // Only for the pet the address names (or none named): a pet this account cannot
+  // open is never swapped for another one here.
+  if (view === "archive" && selected && (!requested || selected.petId === requestedPetId)) {
+    // The old import screen is now the unified Memories page (its "Keep today's
+    // memory" opens the recording screen). Same pet, branch and way back.
+    const target = new URL(memoriesMonthHref(selected.petId, null, branch), "https://soul-trace.invalid");
+    const back = Array.isArray(params.back) ? params.back[0] : params.back;
+    if (back) target.searchParams.set("back", back);
+    redirect(`${target.pathname}${target.search}`);
+  }
   return <MemoriesArchive access="owner" viewerKey={user.id} pets={pets} selectedPetId={selected?.petId ?? null} view={view} month={month} category={category} branch={branch} />;
 }

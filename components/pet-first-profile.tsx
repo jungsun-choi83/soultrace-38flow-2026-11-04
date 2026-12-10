@@ -8,7 +8,7 @@ import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { MemoriesPetChoice, PetProfile } from "@/lib/pet-first-archive-data";
-import { beamSceneHref, canOpenMemorialSpace, memorialSpaceHref } from "@/lib/memory-library";
+import { beamSceneHref, canOpenMemorialSpace, memorialSpaceHref, memoriesMonthHref, memoryRecordHref } from "@/lib/memory-library";
 import { daysTogether, petFirstCopy } from "@/lib/pet-first-archive";
 import { fill } from "@/lib/storybook-copy";
 import { FAMILY_COPY, settingsPagePath } from "@/lib/pet-family";
@@ -55,7 +55,8 @@ export function PetFirstProfile({ profile, today, pets, activePetId = null }: { 
   const shared = profile.access === "family";
   const family = FAMILY_COPY[lang === "en" ? "en" : "ko"];
   const together = profile.lifeStatus === "living" ? daysTogether(profile.adoptedOn, today) : null;
-  const albumHref = `/my/pets/${encodeURIComponent(petId)}/memories#album`;
+  // "Open the album" opens this pet's Memories; its back arrow returns to this profile.
+  const albumHref = memoriesMonthHref(petId);
   const pet = pets.find((item) => item.petId === petId);
   const tabs = storyTabProps(copy, petId, true, profile.lifeStatus);
   const withBack = useWithBack();
@@ -122,10 +123,11 @@ export function PetFirstProfile({ profile, today, pets, activePetId = null }: { 
 function LegacyPetAlbumHashRedirect({ petId }: { petId: string }) {
   const router = useRouter();
   useEffect(() => {
+    // Old links to this profile's album sections: the recording screen, or the pet's Memories.
     const destination = window.location.hash === "#compose"
-      ? `/my/pets/${encodeURIComponent(petId)}/memories/record`
+      ? memoryRecordHref(petId)
       : window.location.hash === "#album"
-        ? `/my/pets/${encodeURIComponent(petId)}/memories#album`
+        ? memoriesMonthHref(petId)
         : null;
     if (destination) router.replace(destination);
   }, [petId, router]);

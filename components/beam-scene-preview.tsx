@@ -11,6 +11,7 @@ import {
   BEAM_PLACES,
   beamDualDisplay,
   createBeamSceneDraft,
+  memoriesMonthHref,
   splitBeamAssets,
   type BeamPlace,
   type MemoryLibraryItem,
@@ -99,7 +100,7 @@ export function BeamScenePreview({
   return (
     <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 pt-5 sm:pt-8">
-        <StoryBrandHeader backHref={`/my/pets/${encodeURIComponent(petId)}/memories#album`} homeHref={storyHomeHref(petId, true, profile.lifeStatus)} />
+        <StoryBrandHeader backHref={memoriesMonthHref(petId)} homeHref={storyHomeHref(petId, true, profile.lifeStatus)} />
         <header className="mt-6">
           <p className="st-eyebrow">{copy.beamSceneEyebrow}</p>
           <h1 className="st-headline mt-2 text-[1.7rem] leading-snug text-[#163e2e]">{copy.beamSceneTitle}</h1>

@@ -175,6 +175,46 @@ export function memoriesMonthHref(petId?: string | null, month?: string | null, 
   return value ? `/memories?${value}` : "/memories";
 }
 
+/** The memory timeline inside Memories: photos, videos and written stories by date. */
+export function memoriesTimelineHref(petId?: string | null, branch?: "living" | "memorial" | null): string {
+  const query = new URLSearchParams();
+  if (petId) query.set("pet", petId);
+  query.set("view", "timeline");
+  if (branch === "living" || branch === "memorial") query.set("branch", branch);
+  return `/memories?${query.toString()}`;
+}
+
+/** "Keep today's memory": the dedicated recording screen for one pet (owner only). */
+export function memoryRecordHref(petId: string): string {
+  return `/my/pets/${encodeURIComponent(petId)}/memories/record`;
+}
+
+/**
+ * Where the old per-pet Album (/my/pets/{id}/memories) now opens: the same pet's
+ * Memories. `folder=YYYY-MM` keeps its month, Collection and a single memory
+ * (`entry`) open the timeline, and `back` is kept so the way back is unchanged.
+ */
+export function legacyAlbumHref(
+  petId: string,
+  params: Record<string, string | string[] | undefined>,
+): string {
+  const one = (key: string) => {
+    const value = params[key];
+    return Array.isArray(value) ? (value.length === 1 ? value[0] : undefined) : value;
+  };
+  const folder = one("folder");
+  const pane = one("pane");
+  const target = new URL(
+    pane === "collection" || one("entry")
+      ? memoriesTimelineHref(petId)
+      : memoriesMonthHref(petId, folder && /^\d{4}-(0[1-9]|1[0-2])$/.test(folder) ? folder : null),
+    "https://soul-trace.invalid",
+  );
+  const back = one("back");
+  if (back) target.searchParams.set("back", back);
+  return `${target.pathname}${target.search}`;
+}
+
 export function memorialSpaceHref(petId: string): string {
   return `/memorial-space?pet=${encodeURIComponent(petId)}`;
 }
