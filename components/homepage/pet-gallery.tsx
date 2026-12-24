@@ -3,7 +3,7 @@
 import { englishLetterOpeningFont } from "@/components/generated-letter-fonts";
 import { useLocale } from "@/components/locale-provider";
 import Image from "next/image";
-import { LuPawPrint } from "react-icons/lu";
+import { LuPawPrint } from "@/components/icons";
 import { Reveal } from "./reveal";
 import styles from "./homepage.module.css";
 

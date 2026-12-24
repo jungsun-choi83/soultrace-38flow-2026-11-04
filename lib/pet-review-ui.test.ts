@@ -36,11 +36,14 @@ test("normal Welcome and Free Trial remain distinct from the Living and Memorial
   const welcome = read("app/page.tsx");
   const trial = read("components/free-trial-start.tsx");
   const choice = read("app/choose/page.tsx");
-  assert.match(welcome, /<HomeEntry>[\s\S]*<FreeTrialStart\s*\/>/);
+  assert.doesNotMatch(welcome, /HomeEntry/);
+  assert.match(welcome, /return <FreeTrialStart \/>/);
   assert.match(trial, /href="\/try"/);
   assert.match(trial, /이미 계정이 있어요/);
   assert.doesNotMatch(trial, /기록 홈으로|href="\/choose"/);
-  assert.match(trial, /absolute inset-0 h-full w-full object-cover/);
-  assert.doesNotMatch(trial, /aspect-\[3\/4\]|rounded-\[22px\]/);
+  assert.match(trial, /aspect-\[4\/3\]/);
+  assert.match(trial, /bg-\[#F8F5EE\]/);
+  assert.match(trial, /md:grid-cols-12/);
+  assert.match(trial, /shibaSpring/);
   assert.match(choice, /<EntryChoice petId=\{petId\} \/>/);
 });

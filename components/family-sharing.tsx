@@ -1,16 +1,17 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { FlowNote } from "@/components/flow-note";
-import { useBackHref, useWithBack } from "@/components/storybook/story-back";
 import { useLocale } from "@/components/locale-provider";
+import { StoryBrandHeader } from "@/components/storybook/story-chrome";
+import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import type { LifeStatus } from "@/lib/pet-first-archive";
+import { petFirstCopy } from "@/lib/storybook-copy";
+import { storyTabProps } from "@/lib/story-tabs";
 import {
   DISPLAY_NAME_MAX,
   FAMILY_COPY,
-  familyPagePath,
-  ownerLabel,
   parseDisplayName,
   settingsPagePath,
   sharedPetHomePath,
@@ -39,6 +40,10 @@ function formatDate(iso: string, locale: "ko" | "en"): string {
   return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ko-KR", { timeZone: "Asia/Seoul", month: "short", day: "numeric" }).format(date);
 }
 
+function initialFor(name: string) {
+  return Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "?";
+}
+
 function errorText(error: unknown, t: FamilyCopy): string {
   if (error === "family_unavailable") return t.notReady;
   if (error === "member_limit") return t.memberLimit;
@@ -59,11 +64,27 @@ export function FamilySharingScreen({
   status: "ready" | "not_ready" | "unavailable" | "no_pet";
 }) {
   const { t, locale } = useFamilyCopy();
+  const tabs = petFirstCopy(locale);
   const [state, setState] = useState(overview);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [inviteInvitationId, setInviteInvitationId] = useState<string | null>(null);
+  const [inviteExpiresAt, setInviteExpiresAt] = useState<string | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(status === "not_ready" ? t.notReady : status === "unavailable" ? t.failed : null);
-  const withBack = useWithBack();
+  useEffect(() => {
+    if (!inviteOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setInviteOpen(false);
+        setInviteNotice(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inviteOpen]);
 
   if (!pet || status === "no_pet") {
     return <FlowNote signedIn tab="pet" backHref="/settings" title={t.title} body={t.noMembers} links={[{ href: "/my/pets", label: t.home }]} />;
@@ -78,6 +99,80 @@ export function FamilySharingScreen({
     if (next?.role) setState(next);
   }
 
+  function closeInvitation() {
+    setInviteOpen(false);
+    setInviteNotice(null);
+  }
+
+  function openInvitation() {
+    if (inviteLink && (!inviteExpiresAt || Date.parse(inviteExpiresAt) > Date.now())) {
+      setInviteOpen(true);
+      return;
+    }
+    setInviteLink(null);
+    setInviteInvitationId(null);
+    setInviteExpiresAt(null);
+    void createInvitation();
+  }
+
+  async function createInvitation() {
+    if (busy) return;
+    setBusy("invite");
+    setNotice(null);
+    try {
+      const response = await fetch(base, { method: "POST", cache: "no-store" });
+      const body = (await response.json().catch(() => null)) as { invitationId?: string; path?: string; expiresAt?: string | null; error?: string } | null;
+      if (!response.ok || !body?.path) {
+        setNotice(errorText(body?.error, t));
+        return;
+      }
+      const link = new URL(body.path, window.location.origin).toString();
+      setInviteLink(link);
+      setInviteInvitationId(body.invitationId ?? null);
+      setInviteExpiresAt(body.expiresAt ?? null);
+      setInviteNotice(null);
+      setInviteOpen(true);
+      if (body.invitationId && body.expiresAt) {
+        setState((current) => current ? {
+          ...current,
+          invitations: [...current.invitations.filter((invitation) => Date.parse(invitation.expiresAt) > Date.now()), {
+            invitationId: body.invitationId!,
+            createdAt: new Date().toISOString(),
+            expiresAt: body.expiresAt!,
+          }],
+        } : current);
+      }
+    } catch {
+      setNotice(t.failed);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function shareInvitation() {
+    if (!inviteLink) return;
+    const text = fill(t.shareText, { NAME: pet?.petName ?? "" });
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: t.inviteTitle, text, url: inviteLink });
+        return;
+      } catch {
+        // If native sharing is unavailable or dismissed, use the clipboard action.
+      }
+    }
+    await copyInvitation();
+  }
+
+  async function copyInvitation() {
+    if (!inviteLink) return;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setInviteNotice(t.copied);
+    } catch {
+      setInviteNotice(inviteLink);
+    }
+  }
+
   async function run(key: string, url: string, after?: () => void) {
     if (busy) return;
     setBusy(key);
@@ -90,6 +185,11 @@ export function FamilySharingScreen({
         return;
       }
       setConfirming(null);
+      if (key === inviteInvitationId) {
+        setInviteInvitationId(null);
+        setInviteLink(null);
+        setInviteExpiresAt(null);
+      }
       if (after) after();
       else await reload();
     } catch {
@@ -99,34 +199,48 @@ export function FamilySharingScreen({
     }
   }
 
-  const links = owner
-    ? [{ href: withBack(familyPagePath(pet.petId, "invite")), label: t.invite }, { href: withBack(`/my/pets/${encodeURIComponent(pet.petId)}`), label: t.openPet }]
-    : [{ href: sharedPetHomePath(pet.petId, pet.lifeStatus), label: t.openPet }];
-
   return (
-    <FlowNote signedIn tab="pet" petId={pet.petId} lifeStatus={tabStatus(pet.lifeStatus)} backHref={settingsPagePath(pet.petId)} title={t.title} body={owner ? t.ownerBody : t.memberBody} links={status === "ready" ? links : [{ href: "/my/pets", label: t.home }]}>
-      {notice ? <p role="status" className="mt-3 text-sm leading-6 text-[#3e6274]">{notice}</p> : null}
+    <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${locale === "ko" ? "break-keep" : ""}`}>
+      <main className="mx-auto w-full max-w-xl flex-1 px-5 pb-8 pt-4 sm:pt-6">
+        <StoryBrandHeader backHref={settingsPagePath(pet.petId)} homeHref={settingsPagePath(pet.petId)} />
+        <section className="mt-7">
+          <h1 className="st-headline text-[1.7rem] leading-snug text-[#163e2e]">{t.title}</h1>
+          <p className="mt-3 text-sm leading-6 text-[#3e6274]">{owner ? t.ownerBody : t.memberBody}</p>
+        </section>
+        {notice ? <p role="status" className="mt-4 text-sm leading-6 text-[#3e6274]">{notice}</p> : null}
       {status === "ready" && state ? (
         <>
-          <section className="mt-6">
-            <h2 className="st-headline text-xl text-[#163e2e]">{t.members}</h2>
-            <ul className="mt-3 grid gap-2">
-              <li className="st-card px-4 py-3">
-                <span className="text-sm font-medium text-[#1e4d3a]">{ownerLabel(state.ownerName, t.owner)}{owner ? ` · ${t.you}` : ""}</span>
+          <section className="mt-7">
+            <h2 className="st-headline mb-3 mt-1 text-xl text-[#163e2e]">{t.members}</h2>
+            <ul className="grid gap-3">
+              <li className="flex min-h-[104px] items-center justify-between gap-4 rounded-[32px] border border-[#e3cfbd] bg-[#f4eadd] px-5 py-4 sm:px-6">
+                <div className="flex min-w-0 items-center gap-4">
+                  <span aria-hidden="true" className="flex size-[52px] shrink-0 items-center justify-center rounded-full bg-[#e8ddcb] text-sm font-medium text-[#315c4d]">{initialFor(state.ownerName || t.owner)}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium text-[#1e4d3a]">{state.ownerName || t.owner}</span>
+                    {owner ? <span className="mt-0.5 block text-sm text-[#3e6274]">{t.you}</span> : null}
+                  </span>
+                </div>
+                <span className="shrink-0 text-sm text-[#3e6274]">{t.owner}</span>
               </li>
               {state.members.map((member, index) => {
                 const key = member.memberId ?? `member-${index}`;
                 return (
-                  <li key={key} className="st-card px-4 py-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-[#1e4d3a]">{member.displayName}{member.isMe ? ` · ${t.you}` : ""}</span>
-                        <span className="block text-xs text-[color:var(--st-text-soft)]">{formatDate(member.joinedAt, locale)}</span>
-                      </span>
-                      {owner && member.memberId && confirming !== key ? (
-                        <button type="button" onClick={() => setConfirming(key)} className="st-btn st-btn-quiet min-h-11 shrink-0 px-3 text-xs">{t.remove}</button>
-                      ) : null}
+                  <li key={key} className="rounded-[32px] border border-[#e3cfbd] bg-[#f4eadd] px-5 py-4 sm:px-6">
+                    <div className="flex min-h-[72px] items-center justify-between gap-4">
+                      <div className="flex min-w-0 items-center gap-4">
+                        <span aria-hidden="true" className="flex size-[52px] shrink-0 items-center justify-center rounded-full bg-[#e8ddcb] text-sm font-medium text-[#315c4d]">{initialFor(member.displayName)}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium text-[#1e4d3a]">{member.displayName}</span>
+                          {member.isMe ? <span className="mt-0.5 block text-sm text-[#3e6274]">{t.you}</span> : null}
+                          {formatDate(member.joinedAt, locale) ? <span className="mt-0.5 block text-xs text-[color:var(--st-text-soft)]">{formatDate(member.joinedAt, locale)}</span> : null}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-right text-sm text-[#3e6274]">{t.familyMember}</span>
                     </div>
+                    {owner && member.memberId && confirming !== key ? (
+                      <div className="mt-2 flex justify-end"><button type="button" onClick={() => setConfirming(key)} className="st-btn st-btn-quiet min-h-9 shrink-0 px-3 text-xs">{t.remove}</button></div>
+                    ) : null}
                     {owner && member.memberId && confirming === key ? (
                       <div className="mt-3">
                         <p className="text-sm leading-6 text-[#3e6274]">{t.removeConfirm}</p>
@@ -140,17 +254,32 @@ export function FamilySharingScreen({
                 );
               })}
             </ul>
-            {state.members.length === 0 ? <p className="mt-2 text-sm leading-6 text-[#3e6274]">{t.noMembers}</p> : null}
+            {state.members.length === 0 ? <p className="mt-3 text-sm leading-6 text-[#3e6274]">{t.noMembers}</p> : null}
           </section>
+
+          {owner ? (
+            <button type="button" disabled={busy !== null} onClick={openInvitation} className="st-btn st-btn-forest mt-7 flex min-h-[68px] w-full items-center justify-center gap-3 rounded-[18px] text-sm">
+              {busy === "invite" ? null : <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="7" r="3.2" /><path d="M3.5 19v-1.2a5.5 5.5 0 0 1 11 0V19M18 8v7M14.5 11.5h7" /></svg>}
+              {busy === "invite" ? t.creating : t.invite}
+            </button>
+          ) : null}
 
           {owner && state.invitations.length > 0 ? (
             <section className="mt-6">
               <h2 className="st-headline text-xl text-[#163e2e]">{t.invitations}</h2>
               <ul className="mt-3 grid gap-2">
                 {state.invitations.map((invitation) => (
-                  <li key={invitation.invitationId} className="st-card flex items-center justify-between gap-3 px-4 py-3">
-                    <span className="text-sm text-[#1e4d3a]">{t.expires} {formatDate(invitation.expiresAt, locale)}</span>
-                    <button type="button" disabled={busy !== null} onClick={() => void run(invitation.invitationId, `${base}/invitations/${encodeURIComponent(invitation.invitationId)}`)} className="st-btn st-btn-quiet min-h-11 shrink-0 px-3 text-xs">{t.revoke}</button>
+                  <li key={invitation.invitationId} className="flex flex-wrap items-center justify-between gap-3 rounded-[28px] border border-[#e3cfbd] bg-[#f4eadd] px-5 py-4">
+                    <span className="min-w-0">
+                      <span className="block text-sm text-[#1e4d3a]">{t.invitationLink}</span>
+                      <span className="mt-1 block text-xs text-[#3e6274]">{t.expires} {formatDate(invitation.expiresAt, locale)}</span>
+                    </span>
+                    <span className="ml-auto flex shrink-0 items-center gap-3">
+                      {inviteInvitationId === invitation.invitationId && inviteLink ? (
+                        <button type="button" onClick={() => void shareInvitation()} className="text-sm text-[#1e4d3a] underline underline-offset-2">{t.share}</button>
+                      ) : null}
+                      <button type="button" disabled={busy !== null} onClick={() => void run(invitation.invitationId, `${base}/invitations/${encodeURIComponent(invitation.invitationId)}`)} className="text-sm text-[#1e4d3a] underline underline-offset-2">{t.revoke}</button>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -174,77 +303,37 @@ export function FamilySharingScreen({
           ) : null}
         </>
       ) : null}
-    </FlowNote>
-  );
-}
-
-/** /family/invite: the owner creates one link and sends it with the phone's share sheet or copies it. */
-export function FamilyInviteScreen({ pet }: { pet: FamilyPet }) {
-  const { t } = useFamilyCopy();
-  // The invite screen goes back to the screen that opened it, else the family list.
-  const backHref = useBackHref(familyPagePath(pet.petId));
-  const [link, setLink] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  async function create() {
-    if (busy) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const response = await fetch(`/api/my/pets/${encodeURIComponent(pet.petId)}/family`, { method: "POST", cache: "no-store" });
-      const body = (await response.json().catch(() => null)) as { path?: string; error?: string } | null;
-      if (!response.ok || !body?.path) {
-        setNotice(errorText(body?.error, t));
-        return;
-      }
-      setLink(new URL(body.path, window.location.origin).toString());
-    } catch {
-      setNotice(t.failed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function share() {
-    if (!link) return;
-    const text = fill(t.shareText, { NAME: pet.petName });
-    if (typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: t.inviteTitle, text, url: link });
-        return;
-      } catch {
-        // Closed or unsupported: copying still works.
-      }
-    }
-    await copy();
-  }
-
-  async function copy() {
-    if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-      setNotice(t.copied);
-    } catch {
-      setNotice(link);
-    }
-  }
-
-  return (
-    <FlowNote signedIn tab="pet" petId={pet.petId} lifeStatus={tabStatus(pet.lifeStatus)} backHref={familyPagePath(pet.petId)} title={t.inviteTitle} body={t.inviteBody} links={[{ href: backHref, label: t.back }]}>
-      {link ? (
-        <section className="st-card mt-4 px-5 py-4">
-          <p className="text-sm leading-6 text-[#1e4d3a]">{t.linkReady}</p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => void share()} className="st-btn st-btn-forest min-h-11 text-sm">{t.share}</button>
-            <button type="button" onClick={() => void copy()} className="st-btn st-btn-quiet min-h-11 text-sm">{t.copy}</button>
-          </div>
-        </section>
-      ) : (
-        <button type="button" onClick={() => void create()} disabled={busy} className="st-btn st-btn-forest mt-4 w-full">{busy ? t.creating : t.invite}</button>
-      )}
-      {notice ? <p role="status" className="mt-3 break-all text-sm leading-6 text-[#3e6274]">{notice}</p> : null}
-    </FlowNote>
+      </main>
+      <StoryTabbar current="memories" {...storyTabProps(tabs, pet.petId, true, tabStatus(pet.lifeStatus))} />
+      {inviteOpen && inviteLink ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#1c2c25]/40 sm:items-center sm:p-4">
+          <button type="button" aria-label={t.close} onClick={closeInvitation} className="absolute inset-0 cursor-default" />
+          <section role="dialog" aria-modal="true" aria-labelledby="family-invite-title" className="relative z-10 w-full max-w-md rounded-t-[24px] bg-[color:var(--st-card)] px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] pt-5 shadow-[0_16px_48px_rgba(31,47,39,.22)] sm:rounded-[22px] sm:pb-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="family-invite-title" className="st-headline text-xl text-[#163e2e]">{t.inviteTitle}</h2>
+                <p className="mt-1 text-xs text-[color:var(--st-text-soft)]">{t.inviteBody}</p>
+              </div>
+              <button type="button" aria-label={t.close} onClick={closeInvitation} className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#45634b] hover:bg-[color:var(--st-beige)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#45634b]">
+                <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m5 5 10 10M15 5 5 15" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            {inviteExpiresAt ? <p className="mt-2 text-xs text-[color:var(--st-text-soft)]">{t.expires} {formatDate(inviteExpiresAt, locale)}</p> : null}
+            {inviteNotice ? <p role="status" className="mt-2 break-all text-xs text-[#3e6274]">{inviteNotice}</p> : null}
+            <div className="mt-4 grid gap-2">
+              <button type="button" onClick={() => void shareInvitation()} className="st-btn st-btn-forest min-h-11 w-full text-sm">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="mr-2 inline size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>
+                {t.share}
+              </button>
+              <button type="button" onClick={() => void copyInvitation()} className="st-btn st-btn-quiet min-h-11 w-full text-sm">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="mr-2 inline size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
+                {t.copy}
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -314,7 +403,7 @@ export function FamilyJoinScreen({
           maxLength={DISPLAY_NAME_MAX}
           autoComplete="nickname"
           required
-          className="st-field"
+          className="st-field !h-10 !px-3 !py-2 !text-sm !leading-5"
           aria-describedby="family-display-name-hint"
         />
         <p id="family-display-name-hint" className="text-xs text-[color:var(--st-text-soft)]">{t.joinNameHint}</p>

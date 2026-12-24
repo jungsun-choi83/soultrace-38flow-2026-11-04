@@ -80,6 +80,7 @@ test("newly registered pet: the saved status, not the starting link, picks the f
   assert.equal(petCreationContinuePath("/memorial", LIVING.petId), `/memorial?petId=${LIVING.petId}`);
   assert.equal(petCreationContinuePath("/memorial", LIVING.petId, "unspecified"), `/memorial?petId=${LIVING.petId}`);
   assert.equal(petCreationContinuePath("/dashboard", LIVING.petId, "living"), null);
+  assert.equal(petCreationContinuePath("/my-polaroids?claimed=1", LIVING.petId, "living"), `/my-polaroids?claimed=1&petId=${LIVING.petId}`);
   assert.match(profileForm, /petCreationContinuePath\(continueTo, saved\.petId, savedStatus\)/);
 });
 

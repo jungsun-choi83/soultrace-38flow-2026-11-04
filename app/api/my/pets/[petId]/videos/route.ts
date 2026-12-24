@@ -20,8 +20,12 @@ export async function POST(
   const form = await request.formData();
   const file = form.get("video");
   const caption = String(form.get("caption") ?? "");
+  const story = String(form.get("story") ?? "").trim();
   const memoryDate = String(form.get("memoryDate") ?? "");
   const duration = Number(form.get("duration"));
+  if (story.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(story)) {
+    return privateJson({ error: "invalid_video" }, 400);
+  }
   if (!(file instanceof File) || validateVideoFile({ type: file.type, size: file.size }, duration, caption, memoryDate) !== "ok") {
     return privateJson({ error: "invalid_video" }, 400);
   }
@@ -37,7 +41,7 @@ export async function POST(
       pet_id: access.pet.pet_id,
       kind: "video",
       title: metadata.caption,
-      story: null,
+      story: story || null,
       happened_on: metadata.happenedOn,
       visibility: "private",
       origin: "pet_first_archive",

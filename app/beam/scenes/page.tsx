@@ -1,40 +1,37 @@
-import { FlowNote } from "@/components/flow-note";
-import { POSE_ART } from "@/lib/pose-art";
-import { singleParam, withBack } from "@/lib/back-link";
-import { isUuid, type LifeStatus } from "@/lib/pet-first-archive";
-import type { ServerSearchParams } from "@/lib/search-params";
 import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Eternal Beam 장면 보관함" };
+import { BeamScenesLibrary } from "@/components/beam-scenes-library";
+import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
+import { authEntryForPage } from "@/lib/auth-redirect";
+import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
+import { loadMemoriesPets, loadPetProfile, pickOwnedPet } from "@/lib/pet-first-archive-data";
+import type { ServerSearchParams } from "@/lib/search-params";
+import { noIndexRobots } from "@/lib/site-url";
+import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
 
-export default async function BeamScenesPage({
-  searchParams,
-}: {
-  searchParams: Promise<ServerSearchParams>;
-}) {
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+export const metadata: Metadata = { title: "Saved Eternal Beam Scenes", robots: noIndexRobots };
+
+export default async function BeamScenesPage({ searchParams }: { searchParams: Promise<ServerSearchParams> }) {
+  if (!isPetFirstArchiveEnabled()) notFound();
   const params = await searchParams;
-  const raw = params.branch;
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  const lifeStatus: LifeStatus = value === "memorial" ? "memorial" : value === "living" ? "living" : "unspecified";
-  const petRaw = params.pet;
-  const pet = Array.isArray(petRaw) ? petRaw[0] : petRaw;
-  const preview = pet ? `/beam/scenes/preview?pet=${encodeURIComponent(pet)}` : "/beam/scenes/preview";
-  // Back: the screen that opened this page, else this pet's Beam scene.
-  const petId = pet && isUuid(pet) ? pet : null;
-  const backHref = petId ? `/beam-scene?pet=${encodeURIComponent(petId)}` : "/dashboard";
-  return (
-    <FlowNote
-      backHref={backHref}
-      petId={petId}
-      art={POSE_ART.shibaSpring}
-      lifeStatus={lifeStatus}
-      tab="memories"
-      title="Eternal Beam 장면 보관함"
-      body="추억으로 구성한 장면 미리보기를 모아 두는 자리입니다. 기기로 전송되었거나 재생이 준비된 상태는 아닙니다."
-      links={[
-        { href: preview, label: "장면 미리보기" },
-        { href: withBack(petId ? `/beam/device-info?pet=${encodeURIComponent(petId)}&branch=${lifeStatus}` : "/beam/device-info", singleParam(params.back)), label: "기기 안내" },
-      ]}
-    />
-  );
+  const rawPet = Array.isArray(params.pet) ? params.pet[0] : params.pet;
+  const supabase = await createSupabaseAuthServerClient();
+  const user = supabase ? (await supabase.auth.getUser()).data.user : null;
+  if (!supabase || !user) redirect(authEntryForPage(`/beam/scenes${rawPet ? `?pet=${encodeURIComponent(rawPet)}` : ""}`, params));
+  if (rawPet && !isUuid(rawPet)) notFound();
+  if (!rawPet) {
+    const pet = await pickOwnedPet(supabase, user.id);
+    if (!pet) redirect("/my/pets/new");
+    redirect(`/beam/scenes?pet=${encodeURIComponent(pet.petId)}`);
+  }
+  const result = await loadPetProfile(supabase, user.id, rawPet);
+  if (result.status === "unavailable") return <PetFirstUnavailable />;
+  if (result.status === "not_found") notFound();
+  const pets = await loadMemoriesPets(supabase, user.id);
+  const avatarUrl = pets?.find((pet) => pet.petId === rawPet)?.avatarUrl ?? null;
+  return <BeamScenesLibrary petId={result.profile.petId} petName={result.profile.petName} lifeStatus={result.profile.lifeStatus} avatarUrl={avatarUrl} />;
 }

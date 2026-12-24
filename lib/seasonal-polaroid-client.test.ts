@@ -40,10 +40,11 @@ test("Seasonal client builds the backend multipart contract without photo data U
   assert.equal(form.has("personalDetail"), false);
 });
 
-test("the v2 multipart request sends optional free text without a legacy personal detail", () => {
+test("the composition request sends only illustration settings even with stale questionnaire data", () => {
   const primary = new File([new Uint8Array([1, 2, 3])], "primary.webp", { type: "image/webp" });
   const form = buildSeasonalPolaroidFormData({
     themeId: "felt-doll",
+    occasionId: "sunny-window",
     locale: "ko",
     petName: "Coco",
     species: "dog",
@@ -60,8 +61,10 @@ test("the v2 multipart request sends optional free text without a legacy persona
     questionnaireVersion: "occasion-v2",
   }, primary);
 
-  assert.equal(form.get("occasionQuestion1"), "");
-  assert.equal(form.get("occasionQuestion2"), "함께한 시간이 따뜻하게 느껴져요.");
+  assert.equal(form.get("occasionId"), "sunny-window");
+  for (const key of ["habit", "personalities", "callName", "customCallName", "occasionQuestion1", "occasionQuestion2"]) {
+    assert.equal(form.has(key), false, key);
+  }
   assert.equal(form.get("questionnaireVersion"), "occasion-v2");
   assert.equal(form.has("personalDetail"), false);
 });

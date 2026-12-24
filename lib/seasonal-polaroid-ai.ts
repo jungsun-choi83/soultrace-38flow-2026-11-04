@@ -105,7 +105,7 @@ export type SeasonalPolaroidMemoInput = {
 
 export type SeasonalPolaroidMemoGenerationResult = {
   memo: SeasonalPolaroidMemo;
-  modelUsed: "gpt-4o-mini" | null;
+  modelUsed: "gpt-6-luna" | null;
   retried: boolean;
   fallback: boolean;
   /** True when the accepted caption was written with the generated image attached. */
@@ -366,7 +366,9 @@ export async function generateSeasonalPolaroidMemo({
       markStage("preparing_request");
       const retryReason = attempt > 0 ? retryReasonForFailure(lastFailureCode) : undefined;
       const request = {
-        model: "gpt-4o-mini",
+        model: "gpt-6-luna",
+        // Reasoning stays off so it cannot use up the small token limit below.
+        reasoning_effort: "none" as const,
         temperature: 0.35,
         // Four short lines never need more than this; the cap bounds cost if
         // the model ignores the length rules.
@@ -411,7 +413,7 @@ export async function generateSeasonalPolaroidMemo({
       });
       return {
         memo: parsedMemo.memo,
-        modelUsed: "gpt-4o-mini",
+        modelUsed: "gpt-6-luna",
         retried: attempt > 0,
         fallback: false,
         vision: Boolean(image),

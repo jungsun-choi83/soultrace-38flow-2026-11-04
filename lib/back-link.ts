@@ -258,6 +258,25 @@ export function collarUseHref(
   return { href: withBack(face, gallery.here), mode: "push" };
 }
 
+/** Use a saved Polaroid on a Collar without treating its synthetic archive asset ID as a timeline UUID. */
+export function collarPolaroidUseHref(
+  petId: string,
+  resultId: string,
+  gallery: { params: ServerSearchParams | URLSearchParams | null | undefined; here: string },
+): { href: string; mode: "push" | "replace" } {
+  const query = new URLSearchParams({ pet: petId, polaroid: resultId });
+  const face = `/my/collar/face?${query.toString()}`;
+  if (isCollarGallerySource(gallery.params)) {
+    const back = backHrefFrom(gallery.params instanceof URLSearchParams ? gallery.params : (gallery.params ?? null), "");
+    const backUrl = back ? new URL(back, INTERNAL_ORIGIN) : null;
+    const collarBack = backUrl && backUrl.pathname === "/my/collar/face" && backUrl.searchParams.get("pet") === petId
+      ? backUrl.searchParams.get(BACK_PARAM)
+      : null;
+    return { href: collarBack ? withBack(face, collarBack) : face, mode: "replace" };
+  }
+  return { href: withBack(face, gallery.here), mode: "push" };
+}
+
 /**
  * Where a screen that finishes (a saved form) returns to: `screen`. When this
  * screen was opened from `screen` (its `back` names it), that address is used with

@@ -14,7 +14,7 @@ import type { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server"
 
 type AuthClient = NonNullable<Awaited<ReturnType<typeof createSupabaseAuthServerClient>>>;
 
-const SHARED_PET_SELECT = "pet_id, owner_user_id, pet_name, life_status, species, birthday, adopted_on, traits, created_at";
+const SHARED_PET_SELECT = "pet_id, owner_user_id, pet_name, life_status, species, birthday, adopted_on, traits, walking_habits, special_behaviors, family_stories, created_at";
 
 export type SharedPetRow = {
   pet_id: string;
@@ -25,6 +25,9 @@ export type SharedPetRow = {
   birthday: string | null;
   adopted_on: string | null;
   traits: string | null;
+  walking_habits: string | null;
+  special_behaviors: string | null;
+  family_stories: string | null;
   created_at: string;
 };
 

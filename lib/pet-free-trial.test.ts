@@ -39,21 +39,24 @@ test("renaming or replacing the photo does not restore a used free polaroid", ()
   if (!second.ok) assert.equal(second.error, "exhausted");
 });
 
-test("the same request key does not spend a second credit, and a failed job gives it back", () => {
+test("unchanged retries replay, changed composition cannot reuse a key, and failure releases the credit", () => {
   seq = 0;
   const book = ledger();
   const created = book.registerPet({ actor: guest(), name: "콩이", now: day, ipKey: "ip" });
   const petId = created.ok ? created.petId : "";
   const actor = guest();
-  const first = book.reserve({ petId, actor, style: "crayon-diary", idempotencyKey: "idem-same" });
-  const replay = book.reserve({ petId, actor, style: "felt-doll", idempotencyKey: "idem-same" });
+  const first = book.reserve({ petId, actor, style: "crayon-diary", idempotencyKey: "idem-same", requestFingerprint: "spring|auto|3:4" });
+  const replay = book.reserve({ petId, actor, style: "crayon-diary", idempotencyKey: "idem-same", requestFingerprint: "spring|auto|3:4" });
   assert.ok(first.ok);
   assert.ok(replay.ok);
   assert.equal(first.reservation.jobId, replay.reservation.jobId);
   assert.equal(replay.reservation.replayed, true);
+  const conflict = book.reserve({ petId, actor, style: "crayon-diary", idempotencyKey: "idem-same", requestFingerprint: "spring|manual|4:5" });
+  assert.equal(conflict.ok, false);
+  if (!conflict.ok) assert.equal(conflict.error, "invalid");
   if (first.ok) assert.equal(book.fail(first.reservation.jobId), null);
   assert.equal(book.remaining(petId), 1);
-  const retry = book.reserve({ petId, actor, style: "gouache-story", idempotencyKey: "idem-same" });
+  const retry = book.reserve({ petId, actor, style: "gouache-story", idempotencyKey: "idem-same", requestFingerprint: "spring|manual|4:5" });
   assert.equal(retry.ok, true);
 });
 
@@ -69,6 +72,15 @@ test("claiming a guest pet keeps the used credit on the same pet", () => {
   const outsider = book.reserve({ petId, actor: { userId: "user-2", guestSessionId: null }, style: "felt-doll", idempotencyKey: "idem-other" });
   assert.equal(outsider.ok, false);
   if (!outsider.ok) assert.equal(outsider.error, "forbidden");
+});
+
+test("promoting an already-generated guest pet does not grant a second free Polaroid", () => {
+  seq = 0;
+  const book = ledger();
+  const attached = book.attachOwnedPet({ petId: "registered-pet", userId: "user-1", name: "Momo", now: day, enforceCap: false, freePolaroidConsumed: true });
+  assert.equal(attached, 0);
+  assert.equal(book.remaining("registered-pet"), 0);
+  assert.equal(book.attachOwnedPet({ petId: "registered-pet", userId: "user-1", name: "Momo", now: day, enforceCap: false }), 0);
 });
 
 test("delete and restore keep the same credit, and another account cannot use the pet", () => {
@@ -245,6 +257,11 @@ test("the migration keeps one polaroid grant per pet and can be rolled back with
   assert.match(sql, /reserve_pet_free_polaroid/);
   assert.match(sql, /status = 'available'/);
   assert.match(sql, /owner_user_id = p_owner_user_id/);
+  assert.match(sql, /grant select, insert, update, delete on table public\.pet_free_entitlements to service_role/);
+  assert.match(sql, /grant select, insert, update, delete on table public\.generation_jobs to service_role/);
+  assert.match(sql, /grant execute on function public\.reserve_pet_free_polaroid\(uuid, uuid, text, text\) to service_role/);
+  assert.match(sql, /grant execute on function public\.finish_pet_free_polaroid\(uuid, boolean\) to service_role/);
+  assert.match(sql, /foreign key \(pet_id\) references public\.soul_trace_pets \(pet_id\) on delete cascade/);
   assert.doesNotMatch(sql, /drop table/);
   assert.match(rollback, /drop table if exists public\.pet_free_entitlements/);
   assert.doesNotMatch(rollback, /drop table[^;]*soul_trace_pets/);

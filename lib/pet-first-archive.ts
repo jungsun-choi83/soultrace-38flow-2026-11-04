@@ -22,6 +22,13 @@ export type PetCreateInput = {
   birthday: string | null;
   adoptedOn: string | null;
   traits: string | null;
+  walkingHabits: string | null;
+};
+
+export type PetPreferenceFields = {
+  walkingHabits: string | null;
+  specialBehaviors: string | null;
+  familyStories: string | null;
 };
 
 const FAVORITES_MARK = "\n◆ ";
@@ -129,12 +136,13 @@ export function parsePetCreateInput(
   const species = parseOptionalText(record.species, 40);
   const personality = parseOptionalText(record.traits, 400);
   const favorites = parseOptionalText(record.favorites, 200);
+  const walkingHabits = parseOptionalText(record.walkingHabits ?? record.walking_habits, 240);
   const birthday = parseOptionalDate(record.birthday);
   const adoptedOn = parseOptionalDate(record.adoptedOn ?? record.adopted_on);
-  if (!petName || !lifeStatus || species === undefined || personality === undefined || favorites === undefined || birthday === undefined || adoptedOn === undefined) {
+  if (!petName || !lifeStatus || species === undefined || personality === undefined || favorites === undefined || walkingHabits === undefined || birthday === undefined || adoptedOn === undefined) {
     return { ok: false, error: "invalid_pet" };
   }
-  return { ok: true, value: { petName, lifeStatus, species, birthday, adoptedOn, traits: joinPetNotes(personality, favorites) } };
+  return { ok: true, value: { petName, lifeStatus, species, birthday, adoptedOn, traits: joinPetNotes(personality, favorites), walkingHabits } };
 }
 
 export function petInsertRow(userId: string, input: PetCreateInput) {
@@ -146,15 +154,16 @@ export function petInsertRow(userId: string, input: PetCreateInput) {
     birthday: input.birthday,
     adopted_on: input.adoptedOn,
     traits: input.traits,
+    walking_habits: input.walkingHabits,
   };
 }
 
 export function parsePetPatchInput(
   body: unknown,
-): { ok: true; value: Partial<PetCreateInput> } | { ok: false; error: "invalid_pet" } {
+): { ok: true; value: Partial<PetCreateInput> & Partial<PetPreferenceFields> } | { ok: false; error: "invalid_pet" } {
   if (!body || typeof body !== "object") return { ok: false, error: "invalid_pet" };
   const record = body as Record<string, unknown>;
-  const value: Partial<PetCreateInput> = {};
+  const value: Partial<PetCreateInput> & Partial<PetPreferenceFields> = {};
   if ("petName" in record || "pet_name" in record) {
     const petName = parsePetName(record.petName ?? record.pet_name);
     if (!petName) return { ok: false, error: "invalid_pet" };
@@ -186,11 +195,26 @@ export function parsePetPatchInput(
     if (adoptedOn === undefined) return { ok: false, error: "invalid_pet" };
     value.adoptedOn = adoptedOn;
   }
+  if ("walkingHabits" in record || "walking_habits" in record) {
+    const walkingHabits = parseOptionalText(record.walkingHabits ?? record.walking_habits, 240);
+    if (walkingHabits === undefined) return { ok: false, error: "invalid_pet" };
+    value.walkingHabits = walkingHabits;
+  }
+  if ("specialBehaviors" in record || "special_behaviors" in record) {
+    const specialBehaviors = parseOptionalText(record.specialBehaviors ?? record.special_behaviors, 400);
+    if (specialBehaviors === undefined) return { ok: false, error: "invalid_pet" };
+    value.specialBehaviors = specialBehaviors;
+  }
+  if ("familyStories" in record || "family_stories" in record) {
+    const familyStories = parseOptionalText(record.familyStories ?? record.family_stories, 1200);
+    if (familyStories === undefined) return { ok: false, error: "invalid_pet" };
+    value.familyStories = familyStories;
+  }
   if (!Object.keys(value).length) return { ok: false, error: "invalid_pet" };
   return { ok: true, value };
 }
 
-export function petPatchRow(input: Partial<PetCreateInput>, updatedAt: string) {
+export function petPatchRow(input: Partial<PetCreateInput> & Partial<PetPreferenceFields>, updatedAt: string) {
   return {
     ...(input.petName ? { pet_name: input.petName } : {}),
     ...(input.lifeStatus ? { life_status: input.lifeStatus } : {}),
@@ -198,6 +222,9 @@ export function petPatchRow(input: Partial<PetCreateInput>, updatedAt: string) {
     ...("birthday" in input ? { birthday: input.birthday } : {}),
     ...("adoptedOn" in input ? { adopted_on: input.adoptedOn } : {}),
     ...("traits" in input ? { traits: input.traits } : {}),
+    ...("walkingHabits" in input ? { walking_habits: input.walkingHabits } : {}),
+    ...("specialBehaviors" in input ? { special_behaviors: input.specialBehaviors } : {}),
+    ...("familyStories" in input ? { family_stories: input.familyStories } : {}),
     updated_at: updatedAt,
   };
 }

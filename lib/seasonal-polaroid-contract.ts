@@ -1,6 +1,6 @@
 import { isLocale, type Locale } from "./i18n.ts";
 import { polaroidThemeById, POLAROID_THEME_IDS } from "./polaroid-themes.ts";
-import { polaroidOccasionItem } from "./polaroid-theme-catalog.ts";
+import { isEverydayPolaroidArtStyle, polaroidOccasionItem } from "./polaroid-theme-catalog.ts";
 import type { PolaroidThemeId } from "./polaroid-theme-catalog.ts";
 import {
   optionsForStatus,
@@ -46,6 +46,25 @@ export type SeasonalPolaroidQuestionnaire = {
   generationMode?: "preserve-original-scene";
 };
 
+export function isPolaroidComposition(answers: { questionnaireVersion?: unknown; themeId?: unknown }) {
+  return answers.questionnaireVersion === "occasion-v2" && isEverydayPolaroidArtStyle(String(answers.themeId ?? ""));
+}
+
+/** "My Photo & Background": the photo's own scene is kept, so no theme is chosen. */
+export function keepsOriginalPolaroidScene(answers: { generationMode?: unknown; occasionId?: unknown }) {
+  return answers.generationMode === "preserve-original-scene" && !String(answers.occasionId ?? "").trim();
+}
+
+/** The art styles need a theme or the original scene. The screen and the server share this rule. */
+export function isPolaroidOccasionMissing(answers: {
+  questionnaireVersion?: unknown;
+  themeId?: unknown;
+  occasionId?: unknown;
+  generationMode?: unknown;
+}) {
+  return isPolaroidComposition(answers) && !String(answers.occasionId ?? "").trim() && !keepsOriginalPolaroidScene(answers);
+}
+
 export type SeasonalPolaroidRequest = {
   answers: SeasonalPolaroidQuestionnaire;
   primaryPhoto: File;
@@ -68,7 +87,8 @@ export type SeasonalPolaroidGenerationMetadata = {
   occasionId: string | null;
   generationMode?: "preserve-original-scene";
   imageModel: string;
-  textModel: string | null;
+  presentation?: "composition-v1";
+  textModel?: string | null;
   generatedAt: string;
   memoFallback?: boolean;
   memoAttempts?: number;
@@ -89,7 +109,9 @@ export type SeasonalPolaroidGenerationMetadata = {
 export type SeasonalPolaroidResult = {
   resultId: string;
   image: SeasonalPolaroidImageReference;
-  memo: SeasonalPolaroidMemo;
+  memo?: SeasonalPolaroidMemo | null;
+  saved?: boolean;
+  pet?: { name: string; status: string };
   themeId: SeasonalPolaroidThemeId;
   costumeId: string;
   generation: SeasonalPolaroidGenerationMetadata;
@@ -222,20 +244,41 @@ export function validateSeasonalPolaroidRequest(
 
   const theme = seasonalPolaroidTheme(String(answers.themeId ?? ""));
   if (!theme) addIssue(issues, "themeId", "unsupported");
+  const compositionFlow = isPolaroidComposition(answers);
   const occasionId = typeof answers.occasionId === "string" ? answers.occasionId.trim() : "";
   const occasionTheme = occasionId ? seasonalPolaroidTheme(occasionId) : undefined;
   const optionTheme = occasionId ? occasionTheme ?? theme : theme;
+  if (isPolaroidOccasionMissing(answers)) addIssue(issues, "occasionId", "required");
   if (occasionId && !polaroidOccasionItem(occasionId)?.implemented) addIssue(issues, "occasionId", "unsupported");
   if (!isLocale(String(answers.locale ?? ""))) addIssue(issues, "locale", "unsupported");
 
   const petName = typeof answers.petName === "string" ? answers.petName.trim() : "";
   if (!petName) addIssue(issues, "petName", "required");
-  else if (petName.length > MAX_NAME_LENGTH) addIssue(issues, "petName", "too_long");
+  else if (petName.length > (compositionFlow ? 40 : MAX_NAME_LENGTH)) addIssue(issues, "petName", "too_long");
 
   const species = String(answers.species ?? "");
-  if (!SPECIES.includes(species as PolaroidSpecies)) addIssue(issues, "species", "unsupported");
+  if (!SPECIES.includes(species as PolaroidSpecies) && !compositionFlow) addIssue(issues, "species", "unsupported");
   const status = String(answers.status ?? "");
   if (!STATUSES.includes(status as PolaroidStatus)) addIssue(issues, "status", "unsupported");
+
+  if (compositionFlow) {
+    const generationNonce = String(answers.generationNonce ?? "").trim();
+    if (generationNonce.length > MAX_GENERATION_NONCE_LENGTH) addIssue(issues, "generationNonce", "too_long");
+    validatePhoto(request.primaryPhoto, "primaryPhoto", issues);
+    if (issues.length || !theme) return { valid: false, issues };
+    // Whitelist the illustration inputs. The shared prompt type still has
+    // legacy string fields, but none are read from the form or put on the queue.
+    return {
+      valid: true, theme,
+      answers: {
+        themeId: answers.themeId, occasionId, locale: answers.locale,
+        petName, species: SPECIES.includes(species as PolaroidSpecies) ? species : "", status,
+        questionnaireVersion: "occasion-v2", generationNonce,
+        costume: "", scene: "", vibe: "", personalities: [], habit: "", callName: "",
+        ...(keepsOriginalPolaroidScene(answers) ? { generationMode: "preserve-original-scene" as const } : {}),
+      },
+    };
+  }
 
   if (optionTheme && STATUSES.includes(status as PolaroidStatus)) {
     const typedStatus = status as PolaroidStatus;
@@ -316,10 +359,15 @@ export function validateSeasonalPolaroidRequest(
       occasionId,
       locale: answers.locale,
       petName,
-      species,
+      species: SPECIES.includes(species as PolaroidSpecies) ? species : "",
       status,
+      costume: String(answers.costume ?? ""),
+      scene: String(answers.scene ?? ""),
+      vibe: String(answers.vibe ?? ""),
       personalities: personalities.map(String),
       habit: String(answers.habit ?? ""),
+      favoriteTreat: answers.favoriteTreat,
+      customTreat: answers.customTreat,
       callName,
       customHabit: String(answers.customHabit ?? "").trim(),
       customCallName: String(answers.customCallName ?? "").trim(),

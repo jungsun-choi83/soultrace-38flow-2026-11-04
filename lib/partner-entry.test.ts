@@ -55,7 +55,7 @@ test("unknown and inactive partners use a localized safe fallback", () => {
 });
 
 test("printed root partner links remain the compatible entry contract", () => {
-  const api = readFileSync("lib/partner.ts", "utf8");
+  const api = readFileSync("lib/partner-code.ts", "utf8");
   assert.equal(new URL(`https://soul-trace-kappa.vercel.app/?p=${CODE}`).pathname, "/");
   assert.match(api, /PARTNER_CODE_PARAM = "p"/);
 });

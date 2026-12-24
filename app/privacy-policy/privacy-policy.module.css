@@ -3,8 +3,8 @@
   min-height: 100svh;
   overflow-x: clip;
   padding: clamp(1rem, 4vw, 4rem) clamp(0.75rem, 3vw, 2rem);
-  background: #ebe8e1;
-  color: #181818;
+  background: #f8f5ee;
+  color: #2f352d;
 }
 
 .document {
@@ -13,10 +13,12 @@
   min-width: 0;
   max-width: 56.25rem;
   margin: 0 auto;
+  border: 1px solid #e5dfd3;
+  border-radius: 1.125rem;
   padding: clamp(2rem, 7vw, 4.75rem) clamp(1.25rem, 7vw, 4.75rem) clamp(3rem, 9vw, 6rem);
   background: #ffffff;
-  box-shadow: 0 18px 55px rgba(35, 31, 25, 0.1);
-  color: #181818;
+  box-shadow: 0 12px 38px rgba(47, 53, 45, 0.07);
+  color: #2f352d;
 }
 
 .documentEnglish {
@@ -31,6 +33,21 @@
 
 .documentHeader {
   margin-bottom: 1.5rem;
+}
+
+.backLink {
+  display: inline-flex;
+  margin-bottom: 1.5rem;
+  color: #526447;
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.backLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .kicker {
@@ -202,13 +219,14 @@
 
 @media (max-width: 40rem) {
   .page {
-    padding: 0;
-    background: #ffffff;
+    padding: 0.75rem;
+    background: #f8f5ee;
   }
 
   .document {
+    border-radius: 1rem;
     padding: 2rem 1.15rem 3.5rem;
-    box-shadow: none;
+    box-shadow: 0 8px 25px rgba(47, 53, 45, 0.05);
   }
 
   .kicker {

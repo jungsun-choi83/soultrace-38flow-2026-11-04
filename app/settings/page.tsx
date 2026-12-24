@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { AccountSettings } from "@/components/account-settings";
+import { AccountSettings, type AccountSettingsScreen } from "@/components/account-settings";
 import { loadAccountDisplayName } from "@/lib/account-name-server";
 import { authEntryForPage } from "@/lib/auth-redirect";
 import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
@@ -21,6 +21,8 @@ export const metadata: Metadata = {
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<ServerSearchParams> }) {
   const params = await searchParams;
+  const rawScreen = Array.isArray(params.screen) ? params.screen[0] : params.screen;
+  const screen: AccountSettingsScreen = rawScreen === "language" || rawScreen === "data" || rawScreen === "delete" ? rawScreen : "account";
   const raw = params.pet;
   const requested = Array.isArray(raw) ? raw[0] : raw;
   const requestedPetId = requested && isUuid(requested) ? requested : null;
@@ -30,7 +32,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   if (!supabase || !user) redirect(authEntryForPage("/settings", params));
 
   if (!isPetFirstArchiveEnabled()) {
-    return <AccountSettings email={user.email ?? null} petId={null} />;
+    return <AccountSettings email={user.email ?? null} petId={null} screen={screen} />;
   }
 
   // The pet the user came from (owned or shared), so Home, the tabs and Family
@@ -47,6 +49,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     <AccountSettings
       email={user.email ?? null}
       petId={pet?.petId ?? null}
+      screen={screen}
       lifeStatus={pet?.lifeStatus ?? null}
       familyHref={familyAvailable && pet ? familyPagePath(pet.petId) : null}
       accountName={accountName}

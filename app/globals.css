@@ -544,4 +544,37 @@ body {
   .warm-sparkle-field {
     display: none;
   }
+
+  .memorial-gentle-zoom-0,
+  .memorial-gentle-zoom-1,
+  .memorial-slide-enter {
+    animation: none !important;
+  }
+}
+
+@keyframes memorial-gentle-zoom-0 {
+  from { transform: scale(1); }
+  to { transform: scale(1.08); }
+}
+
+@keyframes memorial-gentle-zoom-1 {
+  from { transform: scale(1.08); }
+  to { transform: scale(1); }
+}
+
+@keyframes memorial-slide-enter {
+  from { opacity: 0; transform: scale(1.02); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.memorial-gentle-zoom-0 {
+  animation: memorial-gentle-zoom-0 6s ease-in-out both;
+}
+
+.memorial-gentle-zoom-1 {
+  animation: memorial-gentle-zoom-1 6s ease-in-out both;
+}
+
+.memorial-slide-enter {
+  animation: memorial-slide-enter 800ms ease-out both;
 }

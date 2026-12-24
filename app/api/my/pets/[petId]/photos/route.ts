@@ -23,6 +23,11 @@ export async function POST(
     return privateJson({ error: "invalid_photos" }, 400);
   }
   const caption = String(form.get("caption") ?? "");
+  const story = String(form.get("story") ?? "").trim();
+  if (story.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(story)) {
+    return privateJson({ error: "invalid_metadata" }, 400);
+  }
+  if (story && files.length !== 1) return privateJson({ error: "invalid_metadata" }, 400);
   const submittedDates = form.getAll("photoDates");
   const legacyDate = String(form.get("memoryDate") ?? "");
   const photoMetadata = parsePhotoBatchDates(caption, submittedDates, legacyDate, files.length);
@@ -41,7 +46,7 @@ export async function POST(
         pet_id: access.pet.pet_id,
         kind: "photo" as const,
         title: photoMetadata.caption,
-        story: null,
+        story: story || null,
         happened_on: photo.happenedOn,
         place,
         favorite: false,
@@ -62,7 +67,7 @@ export async function POST(
             pet_id: access.pet.pet_id,
             kind: "photo",
             title: photoMetadata.caption,
-            story: null,
+            story: story || null,
             happened_on: photo.happenedOn,
             visibility: "private",
             origin: "pet_first_archive",

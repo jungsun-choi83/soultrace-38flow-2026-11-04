@@ -2,7 +2,7 @@
 
 import { useLocale } from "@/components/locale-provider";
 import { useEffect, useRef, useState } from "react";
-import { LuGem, LuMail, LuPencil } from "react-icons/lu";
+import { LuGem, LuMail, LuPencil } from "@/components/icons";
 import { Reveal } from "./reveal";
 import styles from "./homepage.module.css";
 

@@ -39,13 +39,6 @@ export function AuthEntry({ returnTo, initialAuthError = null, passwordUpdated =
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [recoveryStatus, setRecoveryStatus] = useState<"idle" | "sending" | "sent" | "request_failed">("idle");
   const requestPending = useRef(false);
-  const [localPreview, setLocalPreview] = useState(false);
-  const [localPreviewError, setLocalPreviewError] = useState(false);
-  useEffect(() => {
-    const host = window.location.hostname;
-    const local = host === "localhost" || host.endsWith(".local") || host.startsWith("127.") || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
-    setLocalPreview(local);
-  }, []);
   const bodyFont = lang === "ko" ? "font-ko" : "font-display-en";
   const emailValid = normalizeAuthEmail(email) !== null;
   const passwordError = passwordValidationError(password, mode === "signup" ? passwordConfirmation : password);
@@ -73,16 +66,6 @@ export function AuthEntry({ returnTo, initialAuthError = null, passwordUpdated =
 
   const confirmationRedirectTo = (destination: string) =>
     authCallbackUrl(window.location.origin, destination, lang);
-
-  const runLocalPreviewLogin = async () => {
-    setLocalPreviewError(false);
-    const response = await fetch("/api/auth/local-preview", { method: "POST" });
-    if (!response.ok) {
-      setLocalPreviewError(true);
-      return;
-    }
-    window.location.assign(continueAfterAuth(confirmationDestination ?? returnTo));
-  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -296,14 +279,6 @@ export function AuthEntry({ returnTo, initialAuthError = null, passwordUpdated =
               {resendSeconds > 0 ? t("auth.resendCodeWait").replace("%SECONDS%", String(resendSeconds)) : t("auth.resendCode")}
             </button>
             <button type="button" onClick={() => { setStatus("idle"); setMode("signin"); setOtp(""); setAuthError(null); }} className={`st-link w-full text-center ${bodyFont}`}>{t("auth.signInButton")}</button>
-            {localPreview ? (
-              <div className="rounded-[18px] border border-[#d9c2b0] bg-[#f6ebe3] px-4 py-4 text-center">
-                <p className={`text-sm leading-6 text-[#3e6554] ${bodyFont}`}>로컬에서는 인증 메일·문자가 오지 않아요. 아래 버튼으로 바로 이어서 테스트하세요.</p>
-                <button type="button" onClick={() => { void runLocalPreviewLogin(); }} className={`st-btn st-btn-forest mt-3 w-full ${bodyFont}`}>
-                  이 컴퓨터에서 시험 로그인
-                </button>
-              </div>
-            ) : null}
           </div>
         ) :
         <form className="mt-6 space-y-4" onSubmit={handleSubmit} noValidate>
@@ -320,15 +295,6 @@ export function AuthEntry({ returnTo, initialAuthError = null, passwordUpdated =
         {!recoveryOpen && status !== "check_email" && mode === "signup" ? <div className={`mt-6 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm ${bodyFont}`}><span className="text-[#5d7c88]">{t("auth.registered")}</span><button type="button" onClick={switchMode} className="st-link">{t("auth.signIn")}</button></div> : null}
         {mode === "signin" && !recoveryOpen && status !== "check_email" ? <div className={`mt-4 flex flex-wrap justify-center gap-x-4 gap-y-3 text-sm ${bodyFont}`}><button type="button" onClick={openRecovery} className="st-link">{t("auth.forgotPassword")}</button><span className="text-[#cbb58e]" aria-hidden="true">|</span><a href="/terms-of-service" className="st-link">{t("homepage.footer.termsOfService")}</a></div> : null}
         {recoveryOpen ? <button type="button" onClick={() => { setRecoveryOpen(false); setRecoveryStatus("idle"); setShowErrors(false); }} className={`st-link mt-5 w-full text-center text-sm ${bodyFont}`}>{t("auth.recovery.back")}</button> : null}
-        {!recoveryOpen && status !== "check_email" && status !== "verifying" && status !== "resending" ? (
-          <div className="mt-6 space-y-2">
-            <p className={`text-center text-xs leading-5 text-[#3e6274] ${bodyFont}`}>이메일 없이 테스트 계정으로 들어갑니다.</p>
-            <button type="button" onClick={() => { void runLocalPreviewLogin(); }} className={`st-btn min-h-14 w-full rounded-full border-2 border-[#55603a] bg-[#55603a] px-5 py-4 text-base text-[#f6ebe3] ${bodyFont}`}>
-              테스트로 들어가기
-            </button>
-          </div>
-        ) : null}
-        {localPreviewError ? <p role="alert" className="mt-2 text-center text-xs text-[#b97064]">시험 로그인을 열지 못했어요.</p> : null}
       </main>
       <PrivacyConsentSheet open={privacySheetOpen} onClose={() => setPrivacySheetOpen(false)} titlePath="form.privacyConsentTitle" bodyPath="form.privacyConsentBody" agreePath="form.privacyConsentAgree" checked={privacyConsent} onConfirm={() => setPrivacyConsent(true)} />
     </PaperShell>

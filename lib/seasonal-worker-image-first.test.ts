@@ -45,7 +45,7 @@ type Mocks = {
 const mocks: Mocks = {
   jobs: [], claims: 0, requeues: [], jobStatus: "queued", storedImage: null, downloads: 0, inputDownloads: [], uploads: 0,
   imageCalls: 0, imageBase64: null, memoCalls: [], memoLines: null, memoLocale: "en", completions: [], completeOk: true,
-  memoFallback: false, memoModelUsed: "gpt-4o-mini", memoAttempts: 1, memoFirstAttemptValid: true,
+  memoFallback: false, memoModelUsed: "gpt-6-luna", memoAttempts: 1, memoFirstAttemptValid: true,
   memoFailureCodes: [], memoRepairCodes: [], memoFailureDetails: [],
   finalized: 0, released: 0,
 };
@@ -69,7 +69,7 @@ const stubs: Record<string, string> = {
   "@/lib/seasonal-polaroid-ai": dataModule(`
     export async function generateSeasonalPolaroidImage() {
       ${M}.imageCalls += 1;
-      return { imageBase64: ${M}.imageBase64, modelUsed: "gpt-image-2", usage: null, referenceCount: 1 };
+      return { imageBase64: ${M}.imageBase64, modelUsed: "gpt-image-2.6-sunburst", usage: null, referenceCount: 1 };
     }
     export async function generateSeasonalPolaroidMemo({ image }) {
       ${M}.memoCalls.push({ image });
@@ -165,7 +165,7 @@ function reset(overrides: Partial<Mocks> = {}) {
   Object.assign(mocks, {
     jobs: [job()], claims: 0, requeues: [], jobStatus: "queued", storedImage: null, downloads: 0, inputDownloads: [], uploads: 0,
     imageCalls: 0, imageBase64: Buffer.from(GENERATED_IMAGE).toString("base64"), memoCalls: [], memoLocale: "en",
-    memoFallback: false, memoModelUsed: "gpt-4o-mini", memoAttempts: 1, memoFirstAttemptValid: true,
+    memoFallback: false, memoModelUsed: "gpt-6-luna", memoAttempts: 1, memoFirstAttemptValid: true,
     memoFailureCodes: [], memoRepairCodes: [], memoFailureDetails: [],
     memoLines: fallbackSeasonalPolaroidMemo(ANSWERS).lines, completions: [], completeOk: true, finalized: 0, released: 0,
   }, overrides);
@@ -196,7 +196,7 @@ test("fresh job: image generated once, stored, then captioned from that exact im
   assert.equal(result.generation.memoAttempts, 1);
   assert.equal(result.generation.memoFirstAttemptValid, true);
   assert.deepEqual(result.generation.memoFailureCodes, []);
-  assert.equal(result.generation.imageModel, "gpt-image-2");
+  assert.equal(result.generation.imageModel, "gpt-image-2.6-sunburst");
   assert.equal(result.generation.occasionId, null);
   assert.deepEqual(result.memo.lines, mocks.memoLines);
   assert.deepEqual(result.image, { kind: "private-object", objectKey: RESULT_PATH, mimeType: "image/jpeg" });

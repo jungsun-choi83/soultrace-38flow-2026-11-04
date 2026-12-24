@@ -5,7 +5,7 @@ import { polaroidFrameLayout } from "./polaroid-frames.ts";
 
 const sharedFrame = readFileSync("components/seasonal-polaroid-frame.tsx", "utf8");
 const entry = readFileSync("components/polaroid-entry.tsx", "utf8");
-const gallery = readFileSync("components/my-polaroids-page.tsx", "utf8");
+const gallery = readFileSync("components/saved-polaroid.tsx", "utf8");
 const EN_BODY_LIMIT = 40;
 const KO_BODY_LIMIT = 22;
 const EN_EM_PER_CHAR = 0.47;
@@ -25,7 +25,8 @@ test("caption uses each frame's safe area and a readable container-relative size
   assert.match(sharedFrame, /CAPTION_RIGHT_FLOWER_SHAPE/);
   assert.match(entry, /<SeasonalPolaroidFrame/);
   assert.doesNotMatch(entry, /text-\[2\.9cqw\]|CAPTION_LEFT_FLOWER_SHAPE/);
-  assert.match(gallery, /<SeasonalPolaroidFrame/);
+  assert.match(gallery, /<CompositionPrint/);
+  assert.doesNotMatch(gallery, /<SeasonalPolaroidFrame|showMemo/);
   assert.doesNotMatch(gallery, /text-\[2\.9cqw\]/);
 });
 

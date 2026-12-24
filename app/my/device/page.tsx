@@ -9,7 +9,7 @@ import { DeviceLivingOnly } from "@/components/device-living-only";
 import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
 import { decideDeviceAccess } from "@/lib/memory-library";
 import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
-import { loadPetHome, loadPetProfile } from "@/lib/pet-first-archive-data";
+import { loadMemoriesPets, loadPetHome, loadPetProfile } from "@/lib/pet-first-archive-data";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
@@ -67,5 +67,7 @@ export default async function DevicePage({
     return <DeviceLivingOnly petName={result.profile.petName} petId={result.profile.petId} lifeStatus={result.profile.lifeStatus} />;
   }
 
-  return <CollarStudioRoute step="hub" pet={{ petId: result.profile.petId, petName: result.profile.petName, ownerUserId: user.id, lifeStatus: result.profile.lifeStatus }} />;
+  const pets = await loadMemoriesPets(supabase, user.id);
+  const petChoices = (pets ?? []).map((item) => ({ petId: item.petId, petName: item.petName, lifeStatus: item.lifeStatus, avatarUrl: item.avatarUrl }));
+  return <CollarStudioRoute step="hub" pet={{ petId: result.profile.petId, petName: result.profile.petName, ownerUserId: user.id, lifeStatus: result.profile.lifeStatus, avatarUrl: petChoices.find((item) => item.petId === result.profile.petId)?.avatarUrl ?? null }} petChoices={petChoices} />;
 }

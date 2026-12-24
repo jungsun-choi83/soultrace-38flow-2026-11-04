@@ -11,7 +11,7 @@ export type VisualMemoryCopy = {
 
 export type VisualMemoryCaptionGenerationResult = {
   copy: VisualMemoryCopy;
-  modelUsed: "gpt-4o-mini";
+  modelUsed: "gpt-6-luna";
   usage: {
     promptTokens: number;
     completionTokens: number;
@@ -20,7 +20,7 @@ export type VisualMemoryCaptionGenerationResult = {
   } | null;
 };
 
-export type VisualMemoryImageModel = "gpt-image-2.5-sunburst" | "gpt-image-2";
+export type VisualMemoryImageModel = "gpt-image-2.5-sunburst" | "gpt-image-2.6-sunburst";
 
 export type VisualMemoryImageUsage = {
   input_tokens: number;
@@ -60,7 +60,7 @@ export type PetImageGenerationInput = {
   openai: OpenAI;
   references: readonly PetImageReference[];
   prompt: string;
-  size: "1024x1024" | "1024x1536" | "1536x1024";
+  size: `${number}x${number}` | "auto";
   quality?: "low" | "medium" | "high";
   logLabel?: string;
 };
@@ -133,7 +133,10 @@ export async function generatePetReferenceImage({
           )),
       prompt,
       n: 1,
-      size,
+      // The installed SDK 6.34 types list only the original fixed sizes. The
+      // configured GPT Image 2.5 and 2.6 APIs accept validated custom
+      // dimensions; callers must enforce their documented size constraints.
+      size: size as never,
       quality,
       output_format: "jpeg",
       output_compression: 85,
@@ -145,8 +148,8 @@ export async function generatePetReferenceImage({
     result = await generateWithModel(modelUsed);
   } catch (error) {
     if (!isModelAccessError(error)) throw error;
-    modelUsed = "gpt-image-2";
-    console.warn(`[${logLabel}] Sunburst is unavailable to this API project; using gpt-image-2.`);
+    modelUsed = "gpt-image-2.6-sunburst";
+    console.warn(`[${logLabel}] Sunburst is unavailable to this API project; using gpt-image-2.6-sunburst.`);
     result = await generateWithModel(modelUsed);
   }
 
@@ -217,7 +220,9 @@ export async function generateVisualMemoryCopy({
       ];
 
   const completion = await openai.chat.completions.create({
-    model: "gpt-4o-mini",
+    model: "gpt-6-luna",
+    // Reasoning stays off: temperature is only accepted then.
+    reasoning_effort: "none",
     temperature: 0.2,
     response_format: { type: "json_object" },
     messages: [
@@ -264,7 +269,7 @@ export async function generateVisualMemoryCopy({
   if (!title || !caption) throw new Error("The Polaroid copy was invalid.");
   return {
     copy: { title, caption },
-    modelUsed: "gpt-4o-mini",
+    modelUsed: "gpt-6-luna",
     usage: completion.usage
       ? {
           promptTokens: completion.usage.prompt_tokens,

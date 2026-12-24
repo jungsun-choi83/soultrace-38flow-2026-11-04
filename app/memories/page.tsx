@@ -7,6 +7,11 @@ import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { memoriesMonthHref } from "@/lib/memory-library";
+import { MyPolaroidsPage } from "@/components/my-polaroids-page";
+import { isCollarGallerySource } from "@/lib/back-link";
+import { authEntryForPage } from "@/lib/auth-redirect";
+import { readRememberedPet } from "@/lib/remembered-pet-server";
+import { MemorialMemoriesHub } from "@/components/memorial-memories-hub";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -38,9 +43,11 @@ export default async function MemoriesPage({
   const branchRaw = params.branch;
   const branchValue = Array.isArray(branchRaw) ? branchRaw[0] : branchRaw;
   const branch = branchValue === "memorial" || branchValue === "living" ? branchValue : null;
+  const artwork = view === "months" && !month && (category === "polaroid" || category === "letter") && !isCollarGallerySource(params);
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
   if (!supabase || !user) {
+    if (artwork) redirect(authEntryForPage("/memories", params));
     return <MemoriesArchive access="guest" pets={[]} selectedPetId={requestedPetId} view={view} month={month} category={category} branch={branch} />;
   }
   if (!isPetFirstArchiveEnabled()) {
@@ -60,12 +67,25 @@ export default async function MemoriesPage({
     heroUrl: pet.avatarFullUrl ?? pet.avatarUrl,
     access: pet.access,
   }));
-  const selected = pets.find((pet) => pet.petId === requestedPetId)
-    ?? (branch === "memorial"
+  if (artwork) {
+    const owned = pets.filter(pet => pet.access !== "family");
+    const remembered = requested ? null : await readRememberedPet();
+    const candidates = branch ? owned.filter(pet => pet.lifeStatus === branch) : owned;
+    const pet = requested ? owned.find(item => item.petId === requestedPetId)
+      : candidates.find(item => item.petId === remembered) ?? candidates[0];
+    if (!pet) redirect("/my/pets");
+    return <MyPolaroidsPage key={user.id + ":" + pet.petId} pet={pet} pets={owned} viewerKey={user.id} />;
+  }
+  const selected = requested
+    ? requestedPetId ? pets.find((pet) => pet.petId === requestedPetId) ?? null : null
+    : branch === "memorial"
       ? pets.find((pet) => pet.lifeStatus === "memorial") ?? null
-      : pets[0] ?? null);
+      : pets[0] ?? null;
   // Only for the pet the address names (or none named): a pet this account cannot
   // open is never swapped for another one here.
+  if (view === "archive" && !category && selected?.lifeStatus === "memorial" && (!requested || selected.petId === requestedPetId)) {
+    return <MemorialMemoriesHub pets={pets} selectedPetId={selected.petId} viewerKey={user.id} />;
+  }
   if (view === "archive" && selected && (!requested || selected.petId === requestedPetId)) {
     // The old import screen is now the unified Memories page (its "Keep today's
     // memory" opens the recording screen). Same pet, branch and way back.
@@ -74,5 +94,5 @@ export default async function MemoriesPage({
     if (back) target.searchParams.set("back", back);
     redirect(`${target.pathname}${target.search}`);
   }
-  return <MemoriesArchive access="owner" viewerKey={user.id} pets={pets} selectedPetId={selected?.petId ?? null} view={view} month={month} category={category} branch={branch} />;
+  return <MemoriesArchive key={user.id + ":" + selected?.petId + ":" + selected?.access} access="owner" viewerKey={user.id} pets={pets} selectedPetId={selected?.petId ?? null} view={view} month={month} category={category} branch={branch} />;
 }

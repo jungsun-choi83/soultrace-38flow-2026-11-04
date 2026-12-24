@@ -418,7 +418,7 @@ function PictureMark({ video = false }: { video?: boolean }) {
 
 const VIDEO_LIMIT_SECONDS = 29.5;
 
-function LiveCamera({
+export function LiveCamera({
   mode,
   copy,
   onPhoto,
@@ -457,8 +457,8 @@ function LiveCamera({
       audio: mode === "video",
     });
     if (!open) {
-      setError(true);
-      return;
+      void Promise.resolve().then(() => { if (!cancelled) setError(true); });
+      return () => { cancelled = true; };
     }
     open.then((stream) => {
       if (cancelled) {

@@ -4,6 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // node --test 가 이 모듈을 직접 부르는 순간 해석에 실패한다 — 이 파일의 다른
 // 별칭 import 들이 전부 `import type` 인 것도 같은 이유다(런타임에 지워진다).
 import { isLetterMode, type LetterMode } from "./letter-mode.ts";
+import { looksLikePartnerCode } from "./partner-code.ts";
+
+// Server callers keep importing these from here.
+export { PARTNER_CODE_PARAM, looksLikePartnerCode, readPartnerCode } from "./partner-code.ts";
 
 /**
  * 파트너 귀속 — **코드는 브라우저가, partner_id 는 서버가.**
@@ -22,12 +26,6 @@ import { isLetterMode, type LetterMode } from "./letter-mode.ts";
  * 귀속이 없는 편이 낫다 — 없는 것은 나중에 채울 수 있지만, 틀린 귀속은
  * 정산이 끝난 뒤에야 드러난다.
  */
-
-/** URL 쿼리 파라미터 이름. 짧게 — QR 에 들어가는 문자 수가 곧 조밀도다. */
-export const PARTNER_CODE_PARAM = "p";
-
-/** 발급 코드 모양: base64url 16자(96비트). 추측 불가하고 QR 에 부담이 없다. */
-const CODE_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 export type PartnerType = "HOSPITAL" | "FUNERAL" | "GROOMING" | "PENSION";
 
@@ -113,21 +111,6 @@ export function parseShareRate(value: unknown): number | null {
 /** 새 파트너 코드 — 운영이 발급할 때 쓴다. */
 export function createPartnerCode(): string {
   return randomBytes(12).toString("base64url");
-}
-
-/** 모양 검사. DB 를 때리기 전에 쓰레기를 거른다. */
-export function looksLikePartnerCode(value: unknown): value is string {
-  return typeof value === "string" && CODE_RE.test(value);
-}
-
-/** URL 쿼리에서 코드를 꺼낸다. 없거나 모양이 틀리면 null. */
-export function readPartnerCode(search: string): string | null {
-  try {
-    const raw = new URLSearchParams(search).get(PARTNER_CODE_PARAM)?.trim() ?? "";
-    return looksLikePartnerCode(raw) ? raw : null;
-  } catch {
-    return null;
-  }
 }
 
 /**

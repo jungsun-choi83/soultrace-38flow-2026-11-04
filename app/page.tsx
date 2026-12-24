@@ -1,5 +1,4 @@
 import { FreeTrialStart } from "@/components/free-trial-start";
-import { HomeEntry } from "@/components/home-entry";
 import { PartnerEntryFallback } from "@/components/partner-entry-fallback";
 import { PartnerEntryRedirect } from "@/components/partner-entry-redirect";
 import { looksLikePartnerCode, PARTNER_CODE_PARAM, resolvePartnerCode } from "@/lib/partner";
@@ -40,9 +39,5 @@ export default async function WelcomePage({
     );
   }
 
-  return (
-    <HomeEntry>
-      <FreeTrialStart />
-    </HomeEntry>
-  );
+  return <FreeTrialStart />;
 }

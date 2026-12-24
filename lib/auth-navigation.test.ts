@@ -257,5 +257,5 @@ test("the signed-in owner's Free Polaroid notice opens this pet's Polaroid, not 
   // Shown only to the signed-in owner of the pet.
   assert.match(read("components/living-home.tsx"), /\{signedIn && petId && !shared \? <div className="mt-4"><FreePolaroidNotice petId=\{petId\} \/>/);
   // The guest trial itself is unchanged.
-  assert.match(read("components/free-trial-start.tsx"), /<Link href="\/try"/);
+  assert.match(read("components/free-trial-start.tsx"), /href="\/try"/);
 });

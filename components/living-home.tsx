@@ -1,81 +1,96 @@
 "use client";
 
-import { CollarProvider, useCollar } from "@/components/collar/collar-provider";
 import { useWithBack } from "@/components/storybook/story-back";
-import { storyHomeHref } from "@/lib/story-tabs";
-import { FreePolaroidNotice } from "@/components/free-polaroid-notice";
-import { useLocale } from "@/components/locale-provider";
-import { StoryBrandHeader } from "@/components/storybook/story-chrome";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
-import { PetContextSelector } from "@/components/pet-context-selector";
-import {
-  entryHomePath,
-  petsOnBranch,
-} from "@/lib/entry-branch";
-import { memoriesMonthHref, memoryRecordHref } from "@/lib/memory-library";
+import { useLocale } from "@/components/locale-provider";
+import { petHomeHref, petsOnBranch } from "@/lib/entry-branch";
+import { letterHrefForPet, memoriesMonthHref, memoriesTimelineHref, memoryRecordHref, polaroidHrefFromArchive } from "@/lib/memory-library";
 import { daysTogether, seoulToday } from "@/lib/pet-first-archive";
 import type { HomePet, HomeRecent } from "@/lib/pet-first-archive-data";
-import { POSE_ART } from "@/lib/pose-art";
+import { nextAdoptionAnniversary } from "@/lib/living-anniversary";
 import { petFirstCopy } from "@/lib/storybook-copy";
-import { storyTabProps } from "@/lib/story-tabs";
-import { WALK_COPY, walkPagePath } from "@/lib/pet-walks";
+import { storyHomeHref, storyTabProps } from "@/lib/story-tabs";
+import { viewerPhotoHref } from "@/lib/back-link";
+import { PetContextSelector } from "@/components/pet-context-selector";
 import Link from "next/link";
-import { settingsPagePath } from "@/lib/pet-family";
 
 const COPY = {
-  ko: {
-    title: "우리 아이와 함께하는 오늘",
-    ddayLabel: "생일부터",
-    ddayEmpty: "생일을 등록하면 디데이가 시작돼요.",
-    importTitle: "우리아이의 여정",
-    importBody: "언제 어디서나",
-    monthTitle: "우리아이의 추억",
-    cover: "이번 달 대표",
-    createTitle: "우리의 특별한 추억",
-    createBody: "편지와 폴라로이드",
-    deviceTitle: "우리아이의 목걸이",
-    connect: "기기 연결",
-    battery: "배터리",
-    sync: "동기화",
-    syncEmpty: "동기화 기록 없음",
-    face: "화면 꾸미기",
-    activity: "활동 기록",
-    other: "구름 위에 있는 아이",
-    confirm: "상태 확인이 필요한 아이",
-    pick: "이 아이 보기",
-  },
   en: {
-    title: "Today with our pet",
-    ddayLabel: "Since birthday",
-    ddayEmpty: "Add a birthday to start the count.",
-    importTitle: "Our pet's journey",
-    importBody: "Anytime, anywhere",
-    monthTitle: "Our pet's memories",
-    cover: "Month's best shot",
-    createTitle: "Our special memories",
-    createBody: "Letter and polaroid",
-    deviceTitle: "Our pet's collar",
-    connect: "Connect a device",
-    battery: "Battery",
-    sync: "Sync",
-    syncEmpty: "No sync record",
-    face: "Design the screen",
-    activity: "Activity",
-    other: "Pets above the clouds",
-    confirm: "Pets waiting for a status",
-    pick: "View this pet",
+    brand: "SoulTrace",
+    currentPet: "Current pet",
+    choosePet: "Choose a pet",
+    managePets: "Manage pets",
+    together: (count: number) => `Together for ${count.toLocaleString("en-US")} days`,
+    daysMissing: "Add an adoption date to see your days together.",
+    dateNotReached: "The adoption date is in the future, so the count has not started.",
+    living: "Living",
+    unspecified: "Status not set",
+    greeting: (name: string) => `What memory will you make with ${name} today?`,
+    record: "Record today's memory",
+    viewMemories: "View memories",
+    anniversary: (years: number, days: number) => days === 0
+      ? years === 0 ? "Today is the adoption date" : `${years} year${years === 1 ? "" : "s"} together · Your adoption anniversary is today`
+      : `${years} year${years === 1 ? "" : "s"} together · Adoption anniversary in ${days} day${days === 1 ? "" : "s"}`,
+    addAdoptionDate: "Add an adoption date to see the anniversary countdown.",
+    editPet: "Add date",
+    make: "Create",
+    recent: (name: string) => `Recent memories with ${name}`,
+    seeAll: "See all",
+    noMemories: "No memories recorded yet.",
+    noTitle: { photo: "Photo memory", video: "Video memory", text: "Written memory" },
+    noPhoto: "No photo",
+    unknownDate: "Date not set",
+    letter: "Imaginary Letter",
+    polaroid: "Polaroid",
+    emptyPets: "Add a pet to make this space your own.",
+    addPet: "Add a pet",
+    noLivingPets: "There are no living pets to show here yet.",
+    backToPets: "View pets",
+    familyReadOnly: "You can view shared memories. Pet creation tools are available to the owner.",
+  },
+  ko: {
+    brand: "SoulTrace",
+    currentPet: "현재 반려동물",
+    choosePet: "반려동물 선택",
+    managePets: "반려동물 관리",
+    together: (count: number) => `함께한 지 ${count.toLocaleString("ko-KR")}일`,
+    daysMissing: "입양일을 추가하면 함께한 날짜를 볼 수 있어요.",
+    dateNotReached: "입양일이 지나면 함께한 날짜를 확인할 수 있어요.",
+    living: "함께 지내는 반려동물",
+    unspecified: "상태 미설정",
+    greeting: (name: string) => `오늘 ${name}와 어떤 추억을 만들어 볼까요?`,
+    record: "오늘의 추억 기록하기",
+    viewMemories: "추억 보기",
+    anniversary: (years: number, days: number) => days === 0
+      ? years === 0 ? "오늘은 입양한 날이에요" : `${years}주년 · 오늘은 입양 기념일이에요`
+      : `${years}주년까지 ${days}일 · 입양 기념일`,
+    addAdoptionDate: "입양일을 추가하면 기념일을 확인할 수 있어요.",
+    editPet: "날짜 추가",
+    make: "만들기",
+    recent: (name: string) => `${name}의 최근 추억`,
+    seeAll: "모두 보기",
+    noMemories: "아직 기록된 추억이 없어요.",
+    noTitle: { photo: "사진 추억", video: "영상 추억", text: "글로 남긴 추억" },
+    noPhoto: "사진 없음",
+    unknownDate: "날짜 미설정",
+    letter: "상상 편지",
+    polaroid: "폴라로이드",
+    emptyPets: "반려동물을 등록하고 우리만의 공간을 시작해 보세요.",
+    addPet: "반려동물 등록하기",
+    noLivingPets: "아직 이곳에 표시할 함께 지내는 반려동물이 없어요.",
+    backToPets: "반려동물 보기",
+    familyReadOnly: "공유된 추억을 볼 수 있어요. 반려동물 생성 기능은 소유자에게 제공돼요.",
   },
 } as const;
 
 export function LivingHome({
   signedIn,
-  accountId,
   pets,
   recent,
   selectedPetId = null,
 }: {
   signedIn: boolean;
-  /** Undefined when not known: the Collar card then keeps nothing between screens. */
+  /** Kept in the component contract for the existing dashboard loader. */
   accountId?: string | null;
   pets: HomePet[];
   recent: HomeRecent[];
@@ -83,218 +98,196 @@ export function LivingHome({
 }) {
   const { lang } = useLocale();
   const copy = COPY[lang === "en" ? "en" : "ko"];
-  const tabs = petFirstCopy(lang);
+  const tabCopy = petFirstCopy(lang);
   const here = petsOnBranch(pets, "living", selectedPetId);
   const selected = here.find((pet) => pet.petId === selectedPetId) ?? here.find((pet) => pet.lifeStatus === "living") ?? null;
   const petId = selected?.petId ?? null;
-  // An unset pet shown here keeps its own status for Home: never assumed living.
   const homeStatus = selected?.lifeStatus === "unspecified" ? "unspecified" : "living";
-  const withBack = useWithBack();
-  // "Bring in photos" is "Keep today's memory" (owner); otherwise the pet's Memories.
-  const importHref = petId
-    ? signedIn && selected?.access !== "family" ? withBack(memoryRecordHref(petId)) : memoriesMonthHref(petId)
-    : "/memories";
-  const monthlyHref = memoriesMonthHref(petId);
-  const createHref = petId ? `/create?pet=${encodeURIComponent(petId)}&branch=living` : "/create?branch=living";
-  // A pet shared with this user: letters, Polaroids and the collar stay the owner's.
   const shared = selected?.access === "family";
-  const walk = WALK_COPY[lang === "en" ? "en" : "ko"];
+  const withBack = useWithBack();
   const today = seoulToday();
-  const monthKey = today.slice(0, 7);
-  const monthNumber = Number(monthKey.slice(5));
-  const monthPhoto = monthCover(recent, petId, monthKey);
-  const birthdayDays = signedIn ? daysTogether(selected?.birthday ?? null, today) : null;
+  const days = daysTogether(selected?.adoptedOn ?? null, today);
+  const anniversary = nextAdoptionAnniversary(selected?.adoptedOn, today);
+  const memoryHref = petId ? memoriesTimelineHref(petId, "living") : "/memories?view=timeline&branch=living";
+  const recordHref = petId ? withBack(memoryRecordHref(petId)) : "/my/pets/new";
+  const letterHref = petId && selected ? letterHrefForPet(selected.lifeStatus, petId) : "/living";
+  const polaroidHref = petId ? polaroidHrefFromArchive(petId) : "/polaroid";
+  const selectedMemories = recent
+    .filter((item) => item.petId === petId && !item.entryId.startsWith("polaroid:"))
+    .sort((left, right) => memoryTimestamp(right) - memoryTimestamp(left))
+    .slice(0, 2);
+  const tabs = storyTabProps(tabCopy, petId, signedIn, homeStatus);
 
   return (
-    <div data-testid="living-home" className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
-      <main className="mx-auto w-full max-w-xl flex-1 px-5 pb-8 pt-4">
-        <StoryBrandHeader homeHref={storyHomeHref(petId, signedIn, homeStatus)} settingsHref={settingsPagePath(petId)} settingsLabel={tabs.settingsTitle} />
-        <PetContextSelector pets={pets} selectedPetId={petId} statusLabels={{ living: tabs.living, memorial: tabs.memorial, unspecified: tabs.unspecified }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage all pets" : "모든 아이 관리"} manageHref={petId ? `/my/pets?pet=${encodeURIComponent(petId)}` : "/my/pets"} hrefFor={(pet) => entryHomePath(pet.lifeStatus === "memorial" ? "memorial" : "living", pet.petId)} />
-        <section className="mt-4 overflow-hidden rounded-[22px] border border-[#ead6c4] bg-[#f6ebe3] px-4 pb-5 pt-4 shadow-[0_16px_32px_-18px_rgba(30,77,58,0.55)]">
-          <h1 className="st-headline text-[clamp(1.25rem,5.4vw,1.55rem)] leading-snug !tracking-[-0.03em] text-[#1e4d3a]">{copy.title}</h1>
-          <div className="mt-6 text-center">
-            {birthdayDays !== null ? (
-              <>
-                <p className="text-sm font-medium text-[#1e4d3a]">{copy.ddayLabel}</p>
-                <p className="mt-1 text-[clamp(3.4rem,16vw,4.6rem)] font-semibold leading-none tracking-[-0.06em] text-[#1e4d3a]">
-                  D+{birthdayDays.toLocaleString(lang === "en" ? "en-US" : "ko-KR")}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="text-[clamp(3.4rem,16vw,4.6rem)] font-semibold leading-none tracking-[-0.06em] text-[#1e4d3a]/35">D+</p>
-                <p className="mt-3 text-sm leading-5 text-[#1e4d3a]">{copy.ddayEmpty}</p>
-              </>
-            )}
-          </div>
-          {signedIn && petId && !shared ? <div className="mt-4"><FreePolaroidNotice petId={petId} /></div> : null}
-        </section>
-
-        {signedIn && pets.length === 0 ? <EmptyPets /> : null}
-        {signedIn && pets.length > 0 && !selected ? <NoPetOnBranch branch="living" /> : null}
-
-        <div className="mt-4 grid grid-cols-2 gap-3">
-          <Link href={importHref} className="st-card-sway col-span-2 flex min-h-[112px] items-center justify-between gap-3 rounded-[20px] border border-[#ead6c4] bg-[#f6ebe3] px-4 py-3 text-[#1e4d3a] shadow-[0_14px_28px_-16px_rgba(30,77,58,0.55)]">
-            <span className="min-w-0">
-              <span className="block text-[1.05rem] font-semibold leading-snug">{copy.importTitle}</span>
-              <span className="mt-1 block text-sm leading-5 text-[#1e4d3a]">{copy.importBody}</span>
-            </span>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/images/design/photo-stack.jpg" alt="" className="h-[88px] w-[104px] shrink-0 rounded-[16px] border border-[#1e4d3a] bg-[#e7f0f4] object-contain shadow-[0_8px_16px_-12px_rgba(30,77,58,0.8)]" />
-          </Link>
-
-          <Link href={monthlyHref} className="st-card-sway relative block aspect-[169/280] overflow-hidden rounded-[20px] border-[3px] border-[#f6ebe3] bg-[#ead6c4] text-[#1e4d3a] shadow-[0_16px_28px_-14px_rgba(30,77,58,0.6)]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={monthPhoto ?? seasonPose(monthNumber)} alt="" className={monthPhoto?.includes("seasonal-polaroid") ? "absolute inset-0 h-full w-full bg-[#ead6c4] object-contain object-center" : "absolute inset-0 h-full w-full object-cover object-[center_30%]"} />
-            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#f6ebe3] via-[#f6ebe3]/90 to-transparent px-3 pb-3 pt-12 text-right">
-              <span className="block text-sm font-medium text-[#1e4d3a]">{copy.monthTitle}</span>
-              <span className="mt-0.5 block text-[2rem] font-semibold leading-none tracking-[-0.04em] text-[#55603a]">{monthNumber}월</span>
-              {monthPhoto ? <span className="mt-1 block text-xs text-[#1e4d3a]">{copy.cover}</span> : null}
-            </span>
-          </Link>
-
-          {shared ? null : <Link href={createHref} className="st-card-sway flex min-h-[176px] flex-col rounded-[20px] bg-[#55603a] p-3 text-[#f6ebe3] shadow-[0_16px_28px_-12px_rgba(30,77,58,0.7)] ring-1 ring-[#1e4d3a]">
-            <span>
-              <span className="block text-[1.02rem] font-semibold leading-snug">{copy.createTitle}</span>
-              <span className="mt-0.5 block text-sm leading-5 text-[#e7f0f4]">{copy.createBody}</span>
-            </span>
-            <span className="mt-3 flex min-h-0 flex-1 items-stretch justify-center">
-              <span className="flex w-full flex-col bg-[#f6ebe3] p-1.5 pb-4 shadow-[0_10px_18px_-14px_rgba(20,24,18,0.8)]">
-                <span className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#e7f0f4]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/images/polaroid/style-gouache.jpg" alt="" className="max-h-full max-w-full object-contain" />
-                </span>
-              </span>
-            </span>
-          </Link>}
-
-          {shared && petId ? (
-            <Link href={withBack(walkPagePath(petId, "start"))} className="st-card-sway col-span-2 flex min-h-[112px] items-center justify-between gap-3 rounded-[20px] bg-[#1e4d3a] px-4 py-3 text-[#f6ebe3] shadow-[0_16px_28px_-12px_rgba(30,77,58,0.75)] ring-1 ring-[#55603a]">
-              <span className="min-w-0">
-                <span className="block text-[1.05rem] font-semibold leading-snug">{copy.activity}</span>
-                <span className="mt-2 inline-flex min-h-9 items-center rounded-full bg-[#f6ebe3] px-3 text-sm font-semibold text-[#1e4d3a] shadow-[0_6px_12px_-8px_rgba(20,24,18,0.7)]">{walk.start}</span>
-              </span>
-            </Link>
-          ) : <CollarProvider pet={petId ? { petId, petName: selected?.petName ?? "우리 아이", ownerUserId: accountId } : null}>
-            <DeviceCard
-              title={copy.deviceTitle}
-              connect={copy.connect}
-              batteryLabel={copy.battery}
-              syncLabel={copy.sync}
-              syncEmpty={copy.syncEmpty}
-              faceLabel={copy.face}
-              activityLabel={copy.activity}
+    <div data-testid="living-home" className="st-paper st-body flex min-h-[100svh] flex-col overflow-x-clip !bg-[#F8F5EE] !bg-none text-[#242720]">
+      <header className="sticky top-0 z-20 border-b border-[#e8e2d8] bg-[#f8f6f1]/95 px-4 py-3 backdrop-blur">
+        <div className="mx-auto flex max-w-md items-center justify-between gap-3">
+          <Link href={storyHomeHref(petId, signedIn, homeStatus)} className="st-headline text-xl tracking-tight text-[#283b30]">{copy.brand}</Link>
+          <div className="min-w-0 max-w-[68%] shrink-0">
+            <PetContextSelector
+              variant="header"
+              pets={pets}
+              selectedPetId={petId}
+              statusLabels={{ living: statusLabel("living", lang), memorial: statusLabel("memorial", lang), unspecified: statusLabel("unspecified", lang) }}
+              selectedLabel={copy.currentPet}
+              emptyLabel={copy.choosePet}
+              manageLabel={copy.managePets}
+              manageHref={petId ? `/my/pets?pet=${encodeURIComponent(petId)}` : "/my/pets"}
+              hrefFor={(pet) => petHomeHref(pet.petId, pet.lifeStatus)}
             />
-          </CollarProvider>}
+          </div>
         </div>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pb-8 pt-4">
+        {signedIn && pets.length === 0 ? <EmptyPets copy={copy} /> : null}
+        {!selected && (pets.length > 0 || !signedIn) ? <NoLivingPets copy={copy} /> : null}
+
+        {selected ? <>
+          <section className="rounded-3xl border border-[#e8e2d8] bg-white p-4 shadow-[0_8px_28px_-20px_rgba(39,55,43,.4)]">
+            <div className="flex items-center gap-4">
+              <PetAvatar pet={selected} className="size-16 shrink-0 rounded-2xl border border-[#e8e2d8]" large />
+              <div className="min-w-0">
+                {days === null ? (
+                  <p className="text-xs font-medium text-[#5e765f]">{selected.adoptedOn ? copy.dateNotReached : copy.daysMissing}</p>
+                ) : (
+                  <p className="text-xs font-medium tabular-nums text-[#5e765f]">{copy.together(days)}</p>
+                )}
+                <div className="mt-1 flex items-center gap-2">
+                  <h1 className="st-headline truncate text-xl leading-tight text-[#283b30]">{selected.petName}</h1>
+                  <span className="shrink-0 rounded-full bg-[#edf2e9] px-2 py-1 text-[11px] font-medium text-[#526c52]">{selected.lifeStatus === "living" ? copy.living : copy.unspecified}</span>
+                </div>
+                <p className="mt-1 text-sm leading-snug text-[#555a52]">{copy.greeting(selected.petName)}</p>
+              </div>
+            </div>
+            <Link href={shared ? memoryHref : recordHref} className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#526c52] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#405a43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#283b30]">
+              <CameraIcon />{shared ? copy.viewMemories : copy.record}
+            </Link>
+          </section>
+
+          {anniversary && !shared ? (
+            <Link href={tabs.hrefs.create} aria-label={copy.anniversary(anniversary.yearsTogether, anniversary.daysUntil)} className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-[#e8e2d8] bg-[#f0eee7] px-4 py-3 transition-colors hover:bg-[#e9e7df] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#526c52]">
+              <span className="flex min-w-0 items-center gap-2.5"><CalendarIcon /><span className="text-sm font-medium leading-snug text-[#454d43]">{copy.anniversary(anniversary.yearsTogether, anniversary.daysUntil)}</span></span>
+              <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-[#65795f]">{copy.make}<Chevron /></span>
+            </Link>
+          ) : (
+            <section aria-label={lang === "en" ? "Adoption anniversary" : "입양 기념일"} className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-[#e8e2d8] bg-[#f0eee7] px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <CalendarIcon />
+                <p className="text-sm font-medium leading-snug text-[#454d43]">{anniversary ? copy.anniversary(anniversary.yearsTogether, anniversary.daysUntil) : selected.adoptedOn ? copy.dateNotReached : copy.addAdoptionDate}</p>
+              </div>
+              {!selected.adoptedOn && !shared ? <Link href={`/my/pets/${encodeURIComponent(petId!)}/edit`} className="shrink-0 text-xs font-semibold text-[#526c52] underline underline-offset-2">{copy.editPet}</Link> : null}
+            </section>
+          )}
+
+          <section aria-labelledby="living-recent-title">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h2 id="living-recent-title" className="st-headline text-lg text-[#283b30]">{copy.recent(selected.petName)}</h2>
+              <Link href={memoriesMonthHref(petId, null, "living")} className="shrink-0 text-xs font-semibold text-[#526c52] underline underline-offset-2">{copy.seeAll}</Link>
+            </div>
+            {selectedMemories.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#d9d4ca] bg-white/70 px-4 py-5 text-sm text-[#6e736b]">{copy.noMemories}</div>
+            ) : (
+              <ul className="space-y-2">
+                {selectedMemories.map((item) => <RecentMemory key={item.entryId} item={item} petName={selected.petName} lang={lang} copy={copy} href={recentHref(item, memoryHref)} />)}
+              </ul>
+            )}
+          </section>
+
+          {!shared ? <section aria-label={lang === "en" ? "Create" : "만들기"} className="grid grid-cols-2 gap-3">
+            <Shortcut href={letterHref} label={copy.letter} icon="letter" />
+            <Shortcut href={polaroidHref} label={copy.polaroid} icon="polaroid" />
+          </section> : <p className="rounded-2xl bg-white/70 px-4 py-3 text-xs leading-relaxed text-[#73766f]">{copy.familyReadOnly}</p>}
+        </> : null}
       </main>
-      <StoryTabbar current="home" {...storyTabProps(tabs, petId, signedIn, homeStatus)} />
+
+      <StoryTabbar current="home" {...tabs} className="!border-[#e8e2d8] !bg-white" contentClassName="!max-w-md" />
     </div>
   );
 }
 
-function DeviceCard({
-  title,
-  connect,
-  batteryLabel,
-  syncLabel,
-  syncEmpty,
-  faceLabel,
-  activityLabel,
-}: {
-  title: string;
-  connect: string;
-  batteryLabel: string;
-  syncLabel: string;
-  syncEmpty: string;
-  faceLabel: string;
-  activityLabel: string;
-}) {
-  const collar = useCollar();
-  const petId = collar.pet?.petId ?? null;
-  const withBack = useWithBack();
-  const deviceHref = withBack(petId ? `/my/device?pet=${encodeURIComponent(petId)}` : "/my/device");
-  const faceHref = withBack(petId ? `/my/collar/face?pet=${encodeURIComponent(petId)}` : "/my/collar/face");
-  const real = collar.device.link === "connected" && collar.device.simulated === false && collar.simulated === false;
-  const battery = real && typeof collar.device.batteryPercent === "number" ? collar.device.batteryPercent : null;
-  const synced = real && collar.lastSyncAt ? new Intl.DateTimeFormat("ko-KR", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(collar.lastSyncAt)) : null;
-
-  const screen = (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src="/images/collar/face-photo-240.png" alt="" className="h-[88px] w-[104px] shrink-0 rounded-[16px] border border-[#ead6c4] bg-[#e7f0f4] object-contain shadow-[0_8px_16px_-12px_rgba(20,24,18,0.85)]" />
-  );
-
-  if (!real) {
-    return (
-      <Link href={deviceHref} className="st-card-sway col-span-2 flex min-h-[112px] items-center justify-between gap-3 rounded-[20px] bg-[#1e4d3a] px-4 py-3 text-[#f6ebe3] shadow-[0_16px_28px_-12px_rgba(30,77,58,0.75)] ring-1 ring-[#55603a]">
-        <span className="min-w-0">
-          <span className="block text-[1.05rem] font-semibold leading-snug">{title}</span>
-          <span className="mt-2 inline-flex min-h-9 items-center rounded-full bg-[#f6ebe3] px-3 text-sm font-semibold text-[#1e4d3a] shadow-[0_6px_12px_-8px_rgba(20,24,18,0.7)]">{connect}</span>
+function RecentMemory({ item, petName, lang, copy, href }: { item: HomeRecent; petName: string; lang: "ko" | "en"; copy: (typeof COPY)["en"] | (typeof COPY)["ko"]; href: string }) {
+  const day = item.happenedOn ?? (Number.isNaN(Date.parse(item.createdAt)) ? null : seoulToday(new Date(item.createdAt)));
+  const date = formatMemoryDate(day, lang) ?? copy.unknownDate;
+  const title = item.title?.trim() || copy.noTitle[item.kind];
+  return (
+    <li>
+      <Link href={href} aria-label={`${title}, ${date}`} className="flex min-h-[76px] items-center gap-3 rounded-2xl border border-[#e8e2d8] bg-white p-2.5 transition-colors hover:bg-[#fbfaf7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#526c52]">
+        {item.imageUrl ? (
+          // Signed private storage URLs must bypass the Next image optimizer.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.imageUrl} alt={petName} className="size-14 shrink-0 rounded-xl bg-[#f2f0ea] object-cover" />
+        ) : <span aria-label={copy.noPhoto} className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-[#f2f0ea] text-[#879080]"><PhotoIcon /></span>}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-[#343a33]">{title}</span>
+          <time dateTime={day ?? undefined} className="mt-1 block text-xs tabular-nums text-[#777b72]">{date}</time>
         </span>
-        {screen}
+        <Chevron />
       </Link>
-    );
+    </li>
+  );
+}
+
+function Shortcut({ href, label, icon }: { href: string; label: string; icon: "letter" | "polaroid" }) {
+  return <Link href={href} className="flex min-h-14 items-center gap-2.5 rounded-2xl border border-[#e8e2d8] bg-white px-3 text-sm font-medium text-[#3f4d40] transition-colors hover:bg-[#fbfaf7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#526c52]">
+    {icon === "letter" ? <LetterIcon /> : <PolaroidIcon />}{label}<Chevron />
+  </Link>;
+}
+
+function PetAvatar({ pet, className, large = false }: { pet: HomePet | null; className: string; large?: boolean }) {
+  if (pet?.avatarUrl) {
+    // The loader supplies a signed URL from this pet's private archive.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={pet.avatarUrl} alt={pet.petName} className={`${className} bg-[#f2f0ea] object-cover`} />;
   }
-
-  return (
-    <section className="st-card-sway col-span-2 rounded-[20px] bg-[#1e4d3a] px-4 py-3 text-[#f6ebe3] shadow-[0_16px_28px_-12px_rgba(30,77,58,0.75)] ring-1 ring-[#55603a]">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[1.05rem] font-semibold leading-snug">{title}</p>
-          <p className="mt-1 truncate text-sm">{collar.device.deviceId}</p>
-          {battery !== null ? <p className="mt-1 text-sm">{batteryLabel} {battery}%</p> : null}
-          <p className="mt-1 text-sm text-[#e7f0f4]">{syncLabel} {synced ?? syncEmpty}</p>
-        </div>
-        {screen}
-      </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <Link href={faceHref} className="flex min-h-11 items-center justify-center rounded-[14px] bg-[#55603a] px-3 text-sm font-semibold text-[#f6ebe3]">{faceLabel}</Link>
-        <Link href={withBack(walkPagePath(petId))} className="flex min-h-11 items-center justify-center rounded-[14px] border border-[#ead6c4] bg-[#f6ebe3] px-3 text-sm font-semibold text-[#1e4d3a]">{activityLabel}</Link>
-      </div>
-    </section>
-  );
+  return <span aria-label={pet?.petName ?? ""} className={`${className} flex items-center justify-center bg-[#f0eee7] text-[#85907e]`}><PawIcon large={large} /></span>;
 }
 
-function monthCover(recent: HomeRecent[], petId: string | null, monthKey: string) {
-  const shots = recent.filter((item) => {
-    if (item.kind !== "photo" || !item.imageUrl) return false;
-    if (petId && item.petId !== petId) return false;
-    return (item.happenedOn ?? item.createdAt).slice(0, 7) === monthKey;
-  });
-  return (shots.find((item) => item.favorite) ?? shots[0])?.imageUrl ?? null;
+function EmptyPets({ copy }: { copy: (typeof COPY)["en"] | (typeof COPY)["ko"] }) {
+  return <section className="rounded-3xl border border-[#e8e2d8] bg-white p-5 text-center">
+    <p className="text-sm text-[#555a52]">{copy.emptyPets}</p>
+    <Link href="/my/pets/new" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-[#526c52] px-5 text-sm font-semibold text-white">{copy.addPet}</Link>
+  </section>;
 }
 
-function seasonPose(month: number) {
-  if (month >= 3 && month <= 5) return POSE_ART.shibaSpring;
-  if (month >= 9 && month <= 11) return POSE_ART.shibaAutumn;
-  return POSE_ART.shibaHome;
+function NoLivingPets({ copy }: { copy: (typeof COPY)["en"] | (typeof COPY)["ko"] }) {
+  return <section className="rounded-3xl border border-[#e8e2d8] bg-white p-5 text-center">
+    <p className="text-sm text-[#555a52]">{copy.noLivingPets}</p>
+    <Link href="/my/pets" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full border border-[#c9d2c4] px-5 text-sm font-semibold text-[#526c52]">{copy.backToPets}</Link>
+  </section>;
 }
 
-function EmptyPets() {
-  const { lang } = useLocale();
-  const copy = petFirstCopy(lang);
-  const withBack = useWithBack();
-  return (
-    <section className="st-card mt-4 px-4 py-4">
-      <p className="text-sm leading-6 text-[#1e4d3a]">{copy.emptyPets}</p>
-      <Link href={withBack("/my/pets/new")} className="st-btn st-btn-forest mt-3 w-full">{copy.createPet}</Link>
-    </section>
-  );
+function statusLabel(status: HomePet["lifeStatus"], lang: "ko" | "en") {
+  if (lang === "en") return status === "memorial" ? "Memorial" : status === "living" ? "Living" : "Status not set";
+  return status === "memorial" ? "구름 위의 아이" : status === "living" ? "함께 지내는 아이" : "상태 미설정";
 }
 
-function NoPetOnBranch({ branch }: { branch: "living" | "memorial" }) {
-  const { lang } = useLocale();
-  const copy = petFirstCopy(lang);
-  const withBack = useWithBack();
-  const body = lang === "en"
-    ? "There isn’t a pet on this side yet. Add one to make this personal space yours."
-    : "이 상태의 아이가 아직 등록되지 않았어요. 아이를 추가해 이 공간을 만들어 보세요."
-  return (
-    <section className="st-card mt-4 px-4 py-4">
-      <p className="text-sm leading-6 text-[#1e4d3a]">{body}</p>
-      <Link href={withBack(`/my/pets/new?status=${branch}`)} className="st-btn st-btn-forest mt-3 w-full">{copy.createPet}</Link>
-      <Link href="/my/pets" className="st-link mt-2 inline-flex min-h-10 w-full items-center justify-center text-sm">{copy.myPets}</Link>
-    </section>
-  );
+function memoryTimestamp(item: HomeRecent) {
+  const value = Date.parse(item.happenedOn ? `${item.happenedOn}T00:00:00Z` : item.createdAt);
+  return Number.isFinite(value) ? value : 0;
 }
 
+function formatMemoryDate(value: string | null, lang: "ko" | "en") {
+  if (!value) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return null;
+  return new Intl.DateTimeFormat(lang === "en" ? "en-US" : "ko-KR", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(date);
+}
+
+function recentHref(item: HomeRecent, fallback: string) {
+  if (!item.imageAssetId) return fallback;
+  return viewerPhotoHref(fallback, item.imageAssetId);
+}
+
+function Icon({ children, className = "size-5" }: { children: React.ReactNode; className?: string }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" className={`${className} shrink-0`} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+}
+
+function Chevron() { return <Icon className="size-4 text-[#858a81]"><path d="m9 18 6-6-6-6" /></Icon>; }
+function CameraIcon() { return <Icon><path d="M4 8.5h3l1.5-2h7l1.5 2h3v10H4z" /><circle cx="12" cy="13.5" r="3.2" /></Icon>; }
+function CalendarIcon() { return <Icon className="size-5 text-[#65795f]"><rect x="4" y="5.5" width="16" height="15" rx="2" /><path d="M8 3.5v4M16 3.5v4M4 9.5h16" /></Icon>; }
+function PhotoIcon() { return <Icon><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><circle cx="9" cy="10" r="1.4" /><path d="m5 17 5-4 3 2 3-3 3 5" /></Icon>; }
+function LetterIcon() { return <Icon className="size-5 text-[#697d62]"><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="m4.5 7 7.5 6 7.5-6" /></Icon>; }
+function PolaroidIcon() { return <Icon className="size-5 text-[#697d62]"><path d="M5 3.5h14v17H5z" /><path d="M7.5 6h9v8h-9z" /></Icon>; }
+function PawIcon({ large = false }: { large?: boolean }) { return <Icon className={large ? "size-8" : "size-5"}><ellipse cx="12" cy="15.5" rx="4.4" ry="3.5" /><ellipse cx="6.7" cy="9" rx="1.7" ry="2.2" /><ellipse cx="10.5" cy="6.8" rx="1.6" ry="2" /><ellipse cx="14.5" cy="6.8" rx="1.6" ry="2" /><ellipse cx="18" cy="9" rx="1.7" ry="2.2" /></Icon>; }

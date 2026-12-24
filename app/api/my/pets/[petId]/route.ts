@@ -16,6 +16,9 @@ export async function GET(
     birthday: access.pet.birthday ?? null,
     adoptedOn: access.pet.adopted_on ?? null,
     traits: access.pet.traits ?? null,
+    walkingHabits: access.pet.walking_habits ?? null,
+    specialBehaviors: access.pet.special_behaviors ?? null,
+    familyStories: access.pet.family_stories ?? null,
   }, 200);
 }
 
@@ -33,7 +36,7 @@ export async function PATCH(
     .update(petPatchRow(parsed.value, new Date().toISOString()))
     .eq("pet_id", access.pet.pet_id)
     .eq("owner_user_id", access.user.id)
-    .select("pet_id, pet_name, life_status, species, birthday, adopted_on, traits")
+    .select("pet_id, pet_name, life_status, species, birthday, adopted_on")
     .single();
   if (error || !data) {
     console.error("[pet-first] pet update failed", { code: error?.code });
@@ -46,6 +49,5 @@ export async function PATCH(
     species: data.species,
     birthday: data.birthday,
     adoptedOn: data.adopted_on,
-    traits: data.traits,
   }, 200);
 }

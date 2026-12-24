@@ -381,3 +381,21 @@ test("validates exactly four memo lines and preserves locale", () => {
     lines: ["하나", "둘", "셋", "넷"],
   });
 });
+
+test("composition validates illustration inputs independently of old note fields", () => {
+  for (const themeId of ["gouache-story", "crayon-diary", "felt-doll"]) {
+    for (const occasionId of ["spring-picnic", "summer-park", "autumn-walk", "sunny-window"]) {
+      const result = validateSeasonalPolaroidRequest(request({
+        themeId, occasionId, questionnaireVersion: "occasion-v2", callName: "", petName: "Maple the Third",
+        customCallName: "x".repeat(100), occasionQuestion1: "x".repeat(1000),
+      }));
+      assert.ok(result.valid, themeId + " / " + occasionId);
+      assert.equal(result.answers.petName, "Maple the Third");
+      assert.equal(result.answers.occasionQuestion1, undefined);
+      assert.equal(result.answers.customCallName, undefined);
+      assert.equal(result.answers.personalDetail, undefined);
+      assert.equal(result.answers.occasionId, occasionId);
+      assert.equal(result.answers.themeId, themeId);
+    }
+  }
+});

@@ -21,7 +21,6 @@ export default async function FamilySharePage({ searchParams }: { searchParams: 
         title="가족 공유"
         body="가족 공유는 보호자 권한을 확인한 뒤에만 열립니다. 지금은 초대를 보내지 않고, 추모 기록은 비공개로 남아 있습니다."
         links={[
-          { href: "/family/invite", label: "권한 안내" },
           { href: "/dashboard/memorial", label: "추모 홈" },
         ]}
       />

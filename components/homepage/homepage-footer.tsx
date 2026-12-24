@@ -7,7 +7,7 @@ import {
   getEternalBeamInstagramUrl,
   getEternalBeamYoutubeUrl,
 } from "@/lib/eternalbeam-urls";
-import { FaFacebookF, FaInstagram, FaYoutube } from "react-icons/fa6";
+import { FaFacebookF, FaInstagram, FaYoutube } from "@/components/icons";
 
 const linkClassName =
   "transition-colors hover:text-[#8fb4c8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8fb4c8] focus-visible:ring-offset-2 focus-visible:ring-offset-[#10281f]";

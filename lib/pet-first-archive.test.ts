@@ -214,8 +214,8 @@ test("P1 customer home, profile, memories, and settings stay on existing auth an
   assert.match(dashboardPage, /redirect\("\/choose"\)/);
   assert.match(readFileSync("app/dashboard/living/page.tsx", "utf8"), /LivingHome/);
   assert.match(readFileSync("app/dashboard/memorial/page.tsx", "utf8"), /MemorialHome/);
-  assert.match(readFileSync("components/living-home.tsx", "utf8"), /\/create\?/);
-  assert.match(readFileSync("components/living-home.tsx", "utf8"), /\/my\/device/);
+  assert.match(readFileSync("components/living-home.tsx", "utf8"), /storyTabProps\(tabCopy, petId, signedIn, homeStatus\)/);
+  assert.doesNotMatch(readFileSync("components/living-home.tsx", "utf8"), /\/my\/device|CollarProvider|FreePolaroidNotice/);
   assert.doesNotMatch(readFileSync("components/living-home.tsx", "utf8"), /memorial-space|mood-journal/);
   assert.match(readFileSync("components/memorial-home.tsx", "utf8"), /memorial-space/);
   assert.match(readFileSync("components/memorial-space.tsx", "utf8"), /moodJournalHref/);

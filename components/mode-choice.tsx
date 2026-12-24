@@ -7,7 +7,7 @@ import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import { letterModePath, type LetterMode } from "@/lib/letter-mode";
 import { cleanArtSize } from "@/lib/design-art";
 import { petFirstCopy } from "@/lib/pet-first-archive";
-import { PARTNER_CODE_PARAM } from "@/lib/partner";
+import { PARTNER_CODE_PARAM } from "@/lib/partner-code";
 import { clearLetterExperienceSession } from "@/lib/letter-experience-session";
 import { parseServiceChannel, serviceChannelMode } from "@/lib/service-channel";
 import { UIUX_GARDEN_HERO, UIUX_ROOM_ART } from "@/lib/uiux-art";

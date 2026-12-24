@@ -20,24 +20,26 @@ const selector = readFileSync("components/pet-context-selector.tsx", "utf8");
 const newPetPage = readFileSync("app/my/pets/new/page.tsx", "utf8");
 const petForm = readFileSync("components/pet-profile-form.tsx", "utf8");
 
-test("four tabs stay home, memories, create, and pet", () => {
+test("living and memorial navigation retain their branch-specific tabs", () => {
   const livingTabs = storyTabHrefs("pet-1", true, "living");
   const memorialTabs = storyTabHrefs("pet-1", true, "memorial");
   const openTabs = storyTabHrefs(null, true, "unspecified");
   const labels = storyTabLabels(petFirstCopy("ko"), "living");
 
-  assert.deepEqual(Object.keys(livingTabs), ["home", "memories", "create", "pet"]);
+  assert.deepEqual(Object.keys(livingTabs), ["home", "journey", "memories", "create", "pet"]);
   assert.equal(livingTabs.home, "/dashboard/living?pet=pet-1");
-  assert.equal(livingTabs.memories, "/memories?pet=pet-1&view=months");
+  assert.equal(livingTabs.journey, "/memories?pet=pet-1&view=timeline&branch=memorial");
+  assert.equal(livingTabs.memories, "/memories?pet=pet-1&view=timeline&branch=living");
   assert.equal(livingTabs.create, "/create?pet=pet-1&branch=living");
   assert.equal(livingTabs.pet, "/my/pets?pet=pet-1");
   assert.equal(memorialTabs.home, "/dashboard/memorial?pet=pet-1");
-  assert.equal(memorialTabs.memories, "/memories?pet=pet-1&view=months");
+  assert.equal(memorialTabs.journey, "/memories?pet=pet-1&view=timeline&branch=memorial");
+  assert.equal(memorialTabs.memories, "/memories?pet=pet-1&branch=memorial");
   assert.equal(memorialTabs.create, "/create?pet=pet-1&branch=memorial");
-  assert.equal(storyTabHrefs("pet-2", true, "living").memories, "/memories?pet=pet-2&view=months");
+  assert.equal(storyTabHrefs("pet-2", true, "living").memories, "/memories?pet=pet-2&view=timeline&branch=living");
   assert.equal(openTabs.memories, "/memories?view=months");
   assert.equal(storyTabHrefs(null, false, "unspecified").memories, "/memories?view=months");
-  assert.equal(storyTabHrefs("pet-1", false, "living").memories, "/memories?pet=pet-1&view=months");
+  assert.equal(storyTabHrefs("pet-1", false, "living").memories, "/memories?pet=pet-1&view=timeline&branch=living");
   assert.match(petRoster, /\/my\/pets\/new\?\$\{new URLSearchParams/);
   assert.match(petMemory, /<StoryTabbar current="memories"/);
   // The recording screen keeps its compose section; the album list moved to the Memories timeline.
@@ -46,10 +48,12 @@ test("four tabs stay home, memories, create, and pet", () => {
   assert.match(readFileSync("app/life-archive/page.tsx", "utf8"), /LifeArchiveAccessRequired/);
   assert.match(readFileSync("components/memories-archive.tsx", "utf8"), /아직 기록한 추억이 없어요/);
   assert.equal(labels.home, "홈");
-  assert.equal(labels.pet, petFirstCopy("ko").myPets);
+  assert.equal(labels.memories, "여정");
+  assert.equal(labels.pet, "내 아이");
   assert.equal(Object.keys(labels).includes("context"), false);
   assert.doesNotMatch(JSON.stringify(livingTabs), /beam-scene|eternal-beam|memorial-space|\/my\/device/);
-  assert.match(tabbar, /"home", "memories", "create", "pet"/);
+  assert.match(tabbar, /LIVING_TABS: StoryTab\[\] = \["home", "memories", "create", "pet"\]/);
+  assert.match(tabbar, /MEMORIAL_TABS: StoryTab\[\] = \["home", "journey", "memories", "pet"\]/);
   assert.match(tabbar, /grid-cols-4/);
   assert.doesNotMatch(tabbar, /"context"|grid-cols-5/);
   assert.doesNotMatch(tabbar, /"letter"|"polaroid"/);

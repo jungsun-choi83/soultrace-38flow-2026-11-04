@@ -44,6 +44,7 @@ type Job = {
   style: FreeStyle;
   status: "reserved" | "succeeded" | "failed";
   idempotencyKey: string;
+  requestFingerprint: string;
 };
 
 export type TrialReservation = {
@@ -144,11 +145,16 @@ export class FreeTrialLedger {
     return { ok: true, petId, remaining: 1 };
   }
 
-  attachOwnedPet(input: { petId: string; userId: string; name: string; now: number; enforceCap: boolean }): number {
+  attachOwnedPet(input: { petId: string; userId: string; name: string; now: number; enforceCap: boolean; freePolaroidConsumed?: boolean }): number {
     const existing = this.pets.get(input.petId);
     if (existing) {
       if (existing.ownerUserId && existing.ownerUserId !== input.userId) return 0;
       existing.ownerUserId = input.userId;
+      if (input.freePolaroidConsumed) {
+        const grant = this.grants.get(input.petId);
+        if (grant) grant.status = "consumed";
+        else this.grants.set(input.petId, { petId: input.petId, status: "consumed", idempotencyKey: null, jobId: null });
+      }
       return this.remaining(input.petId);
     }
     const blocked = input.enforceCap && this.grantsToday(input.userId, input.now) >= FREE_GRANT_DAILY_CAP;
@@ -162,8 +168,9 @@ export class FreeTrialLedger {
       createdAt: new Date(input.now).toISOString(),
     });
     if (blocked) return 0;
-    this.grants.set(input.petId, { petId: input.petId, status: "available", idempotencyKey: null, jobId: null });
-    return 1;
+    const consumed = input.freePolaroidConsumed === true;
+    this.grants.set(input.petId, { petId: input.petId, status: consumed ? "consumed" : "available", idempotencyKey: null, jobId: null });
+    return consumed ? 0 : 1;
   }
 
   rename(petId: string, actor: TrialActor, name: string): TrialError | null {
@@ -187,6 +194,7 @@ export class FreeTrialLedger {
     actor: TrialActor;
     style: FreeStyle;
     idempotencyKey: string;
+    requestFingerprint?: string;
   }): { ok: true; reservation: TrialReservation } | { ok: false; error: TrialError } {
     if (!/^[A-Za-z0-9_-]{8,80}$/.test(input.idempotencyKey)) return { ok: false, error: "invalid" };
     const pet = this.pets.get(input.petId);
@@ -196,6 +204,7 @@ export class FreeTrialLedger {
     if (priorId) {
       const prior = this.jobs.get(priorId);
       if (!prior || prior.petId !== pet.petId) return { ok: false, error: "forbidden" };
+      if (prior.requestFingerprint !== (input.requestFingerprint ?? input.style)) return { ok: false, error: "invalid" };
       return {
         ok: true,
         reservation: { petId: pet.petId, jobId: prior.jobId, style: prior.style, remaining: this.remaining(pet.petId), replayed: true },
@@ -207,7 +216,7 @@ export class FreeTrialLedger {
     grant.status = "reserved";
     grant.idempotencyKey = input.idempotencyKey;
     grant.jobId = jobId;
-    const job: Job = { jobId, petId: pet.petId, style: input.style, status: "reserved", idempotencyKey: input.idempotencyKey };
+    const job: Job = { jobId, petId: pet.petId, style: input.style, status: "reserved", idempotencyKey: input.idempotencyKey, requestFingerprint: input.requestFingerprint ?? input.style };
     this.jobs.set(jobId, job);
     this.jobsByKey.set(input.idempotencyKey, jobId);
     return {

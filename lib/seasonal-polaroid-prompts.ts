@@ -27,9 +27,17 @@ import {
 import { getOccasionQuestionLabel } from "./occasion-questions.ts";
 
 export type SeasonalPolaroidPromptAnswers = SeasonalPolaroidQuestionnaire & {
-  species: PolaroidSpecies;
+  species: string;
   status: PolaroidStatus;
 };
+
+function isPolaroidSpecies(value: string): value is PolaroidSpecies {
+  return Object.prototype.hasOwnProperty.call(SPECIES, value);
+}
+
+function isCompositionStyleFlow(answers: SeasonalPolaroidPromptAnswers): boolean {
+  return answers.questionnaireVersion === "occasion-v2" && Boolean(polaroidArtStyleKey(String(answers.themeId)));
+}
 
 function optionThemeId(answers: SeasonalPolaroidPromptAnswers): string {
   const occasionId = String(answers.occasionId ?? "").trim();
@@ -196,24 +204,28 @@ function assertPromptAnswers(answers: SeasonalPolaroidPromptAnswers): void {
   }
   const theme = themeFor(answers);
   const optionTheme = optionThemeFor(answers);
-  if (!SPECIES[answers.species] || !["living", "passed"].includes(answers.status)) {
+  const compositionFlow = isCompositionStyleFlow(answers);
+  if ((!isPolaroidSpecies(answers.species) && !compositionFlow) || !["living", "passed"].includes(answers.status)) {
     throw new Error("seasonal_species_or_status_not_allowed");
   }
   const modernQuestionnaire = answers.questionnaireVersion === "occasion-v1" || answers.questionnaireVersion === "occasion-v2";
   if ((!modernQuestionnaire && answers.personalities.length < 1) || answers.personalities.length > 2 || new Set(answers.personalities).size !== answers.personalities.length) {
     throw new Error("seasonal_personality_count_invalid");
   }
-  approvedOption(optionTheme, "costumes", answers.costume, answers.status, answers.species);
-  approvedOption(optionTheme, "scenes", answers.scene, answers.status, answers.species);
-  approvedOption(optionTheme, "vibes", answers.vibe, answers.status, answers.species);
-  answers.personalities.forEach((id) => approvedOption(theme, "personalities", id, answers.status, answers.species));
+  if (!compositionFlow) {
+    const species = answers.species as PolaroidSpecies;
+    approvedOption(optionTheme, "costumes", answers.costume, answers.status, species);
+    approvedOption(optionTheme, "scenes", answers.scene, answers.status, species);
+    approvedOption(optionTheme, "vibes", answers.vibe, answers.status, species);
+    answers.personalities.forEach((id) => approvedOption(theme, "personalities", id, answers.status, species));
+  }
   if (answers.habit === "custom") {
     if (!answers.customHabit?.trim()) throw new Error("seasonal_custom_habit_missing");
   } else if (answers.habit) {
-    approvedOption(theme, "habits", answers.habit, answers.status, answers.species);
+    approvedOption(theme, "habits", answers.habit, answers.status, answers.species as PolaroidSpecies);
   }
-  if (!optionById(theme.callNames, answers.callName)) throw new Error("seasonal_call_name_not_allowed");
-  if (answers.callName === "by-name" && !answers.customCallName?.trim()) {
+  if (!compositionFlow && !optionById(theme.callNames, answers.callName)) throw new Error("seasonal_call_name_not_allowed");
+  if (!compositionFlow && answers.callName === "by-name" && !answers.customCallName?.trim()) {
     throw new Error("seasonal_custom_call_name_missing");
   }
 }
@@ -235,6 +247,7 @@ function resolvedEmotionalContext(answers: SeasonalPolaroidPromptAnswers, locale
 
 function resolvedHabit(answers: SeasonalPolaroidPromptAnswers, locale: "en" | "ko"): string {
   const theme = themeFor(answers);
+  if (!isPolaroidSpecies(answers.species)) throw new Error("seasonal_species_required_for_habit");
   if (answers.habit === "custom") {
     const custom = answers.customHabit?.trim();
     if (!custom) throw new Error("seasonal_custom_habit_missing");
@@ -245,6 +258,7 @@ function resolvedHabit(answers: SeasonalPolaroidPromptAnswers, locale: "en" | "k
 }
 
 function resolvedTreat(answers: SeasonalPolaroidPromptAnswers, locale: "en" | "ko"): string {
+  if (!isPolaroidSpecies(answers.species)) return locale === "ko" ? "媛꾩떇" : "a favorite treat";
   const options = themeFor(answers).treatsBySpecies[answers.species];
   const legacyAnswers = answers as SeasonalPolaroidPromptAnswers & { favoriteTreat?: string; customTreat?: string };
   const treat = String(legacyAnswers.favoriteTreat ?? "");
@@ -256,6 +270,9 @@ function resolvedTreat(answers: SeasonalPolaroidPromptAnswers, locale: "en" | "k
 
 export function resolvedCallName(answers: SeasonalPolaroidPromptAnswers, locale: "en" | "ko"): string {
   assertPromptAnswers(answers);
+  if (isCompositionStyleFlow(answers) && (!answers.callName || (answers.callName === "by-name" && !answers.customCallName?.trim()))) {
+    return answers.petName.trim();
+  }
   if (answers.callName === "by-name") {
     const custom = answers.customCallName?.trim();
     if (!custom) throw new Error("seasonal_custom_call_name_missing");
@@ -296,11 +313,14 @@ export function buildSeasonalPolaroidImagePrompt(
   const occasionId = String(answers.occasionId ?? "").trim();
   const imageDirectionId = occasionId || (artKey ? "" : theme.id);
   const catalog = polaroidThemeCatalogEntry(imageDirectionId);
-  approvedOption(optionTheme, "costumes", answers.costume, answers.status, answers.species);
-  approvedOption(optionTheme, "scenes", answers.scene, answers.status, answers.species);
-  approvedOption(optionTheme, "vibes", answers.vibe, answers.status, answers.species);
-  answers.personalities.forEach((id) => approvedOption(theme, "personalities", id, answers.status, answers.species));
-  const species = SPECIES[answers.species][locale];
+  if (!artKey) {
+    const speciesId = answers.species as PolaroidSpecies;
+    approvedOption(optionTheme, "costumes", answers.costume, answers.status, speciesId);
+    approvedOption(optionTheme, "scenes", answers.scene, answers.status, speciesId);
+    approvedOption(optionTheme, "vibes", answers.vibe, answers.status, speciesId);
+    answers.personalities.forEach((id) => approvedOption(theme, "personalities", id, answers.status, speciesId));
+  }
+  const species = isPolaroidSpecies(answers.species) ? SPECIES[answers.species][locale] : "";
   const legacyHalloweenFlow = !artKey;
   const costume = legacyHalloweenFlow ? description(resolveSeasonalPolaroidCostume(answers), locale) : "";
   const scene = legacyHalloweenFlow ? description(answers.scene, locale) : "";
@@ -341,7 +361,9 @@ export function buildSeasonalPolaroidImagePrompt(
     occasionBlock,
     ...identityRules,
     "REFERENCE ORDER: The first image is the primary identity reference. Any second image is supporting evidence of the SAME pet; never add a second animal and never blend two different animals.",
-    `SUBJECT: one ${species}, clearly visible from head to body with the face unobstructed.`,
+    species
+      ? `SUBJECT: one ${species}, clearly visible from head to body with the face unobstructed.`
+      : "SUBJECT: Preserve the same animal shown in the primary reference photo. Use only species or breed details that are visually clear; do not guess or add unsupported animal traits.",
     "COMPOSITION PRIORITY: Use a natural medium portrait framing with the complete head, both ears, face, neck, and upper body inside the square frame. Leave visible breathing room above the ears and at both sides; do not crop the top of the head, ears, face, or body.",
     "IDENTITY VISIBILITY: Keep the eyes, muzzle, nose, coat boundaries, and distinctive markings unobstructed and sharply readable. The artwork and any explicitly selected occasion must support the pet, never cover or reshape those features.",
     "POSE AND SCENE FIT: Treat the supplied photo as the identity reference, not as a pose template. Choose one natural, anatomically plausible pose for this species that belongs in this setting — sitting, standing, lying, walking, or pausing to look toward something in the scene — and keep the photo's original pose when it already suits the setting. Adapt body orientation, head turn, and placement so the pet reads as part of the setting — match its perspective, lighting direction, colour temperature, and scale, and keep the paws or body visibly resting on the ground with a soft contact shadow. A natural side or three-quarter view is welcome when it suits the scene, as long as enough of the face stays visible to preserve identity.",
@@ -349,7 +371,9 @@ export function buildSeasonalPolaroidImagePrompt(
     "IDENTITY THROUGH POSE CHANGE: While the pose changes, preserve this individual pet's breed and build, coat colours and markings, ear shape and carriage, eye and nose character, face, and body proportions. Do not copy a collar, leash, harness, ID tag, bandana, scarf, or any neck accessory from the reference photo — leave the neck bare unless the questionnaire explicitly selected a costume. Do not swap the breed, invent a smile, or add a hat or costume that the questionnaire did not supply.",
     legacyHalloweenFlow
       ? `COSTUME: ${costume}. SCENE: ${scene}. VIBE: ${vibe}. PERSONALITY: ${personality}.`
-      : `PET PERSONALITY: ${personality}. Do not add a costume or scene from hidden legacy questionnaire values.`,
+      : personality
+        ? `PET PERSONALITY: ${personality}. Do not add a costume or scene from hidden legacy questionnaire values.`
+        : "Use the visible animal and its natural character as the identity source. Do not add costume, personality, or scene details from hidden questionnaire values.",
     ...(legacyHalloweenFlow
       ? ["COSTUME FIT: Make the approved costume look physically wearable, gentle, and naturally fitted to this pet. Keep hats, hoods, wings, and fabric away from the eyes, nose, ears, and distinctive facial markings."]
       : []),
@@ -369,7 +393,7 @@ export function buildPreserveOriginalSceneImagePrompt(
   const theme = themeFor(answers);
   const artKey = polaroidArtStyleKey(theme.id);
   if (!artKey) throw new Error("preserve_original_scene_requires_art_style");
-  const species = SPECIES[answers.species][locale];
+  const species = isPolaroidSpecies(answers.species) ? SPECIES[answers.species][locale] : "";
   const personality = answers.personalities.map((id) => description(id, locale)).join(" and ");
   const memorialRules = answers.status === "passed"
     ? [
@@ -384,7 +408,9 @@ export function buildPreserveOriginalSceneImagePrompt(
     styleLead,
     ...compositionPreservationPrompt(),
     "REFERENCE ORDER: The image is the primary composition reference.",
-    `SUBJECT: one ${species}, clearly visible from head to body with the face unobstructed.`,
+    species
+      ? `SUBJECT: one ${species}, clearly visible from head to body with the face unobstructed.`
+      : "SUBJECT: Preserve the same animal shown in the primary reference photo. Use only species or breed details that are visually clear; do not guess or add unsupported animal traits.",
     "COMPOSITION PRIORITY: Use the exact camera angle, framing, and perspective from the reference photo. Preserve the complete composition including all recognizable background elements.",
     "IDENTITY VISIBILITY: Keep the eyes, muzzle, nose, coat boundaries, and distinctive markings unobstructed and sharply readable.",
     "POSE AND COMPOSITION FIT: Keep the supplied photo's original pose and position exactly as shown. The pet must remain in the same location within the frame, maintaining its original relationship to background objects and lighting.",
@@ -1027,7 +1053,7 @@ export function buildSeasonalPolaroidMemoUserData(answers: SeasonalPolaroidPromp
   const locale = answers.locale as "en" | "ko";
   return {
     petName: answers.petName,
-    species: SPECIES[answers.species][locale],
+    ...(isPolaroidSpecies(answers.species) ? { species: SPECIES[answers.species][locale] } : {}),
     status: answers.status,
     costume: description(resolveSeasonalPolaroidCostume(answers), locale),
     scene: description(answers.scene, locale),
@@ -1049,7 +1075,7 @@ export type SeasonalPolaroidBackground = {
 
 export type SeasonalPolaroidCreativeBrief = {
   petName: string;
-  species: string;
+  species?: string;
   status: PolaroidStatus;
   ownerCallName: string;
   /** One short personality phrase. Colors the voice; it is not a fact to recite. */
@@ -1096,7 +1122,7 @@ export function buildSeasonalPolaroidCreativeBrief(answers: SeasonalPolaroidProm
   const occasion = occasionEntry ? (locale === "ko" ? occasionEntry.memoMomentKo : occasionEntry.memoMomentEn) : undefined;
   return {
     petName: answers.petName,
-    species: SPECIES[answers.species][locale],
+    ...(isPolaroidSpecies(answers.species) ? { species: SPECIES[answers.species][locale] } : {}),
     status: answers.status,
     ownerCallName: resolvedCallName(answers, locale),
     ...(answers.personalities[0] ? { personality: description(answers.personalities[0], locale) } : {}),

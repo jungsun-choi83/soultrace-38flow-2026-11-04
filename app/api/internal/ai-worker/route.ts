@@ -19,6 +19,7 @@ import {
   parseSeasonalPolaroidQueuePayload,
 } from "@/lib/seasonal-polaroid-admission";
 import {
+  isPolaroidComposition,
   validateSeasonalPolaroidRequest,
   type SeasonalPolaroidQuestionnaire,
 } from "@/lib/seasonal-polaroid-contract";
@@ -253,7 +254,7 @@ async function processSeasonalPolaroidJob(job: AiGenerationJob): Promise<void> {
     }
   }
 
-  const memoResult = await generateSeasonalPolaroidMemo({
+  const memoResult = isPolaroidComposition(promptAnswers) ? null : await generateSeasonalPolaroidMemo({
     openai,
     answers: promptAnswers,
     image: { base64: Buffer.from(imageBytes).toString("base64"), mimeType: "image/jpeg" },
@@ -261,7 +262,7 @@ async function processSeasonalPolaroidJob(job: AiGenerationJob): Promise<void> {
   // The generator already validates (and falls back deterministically), so
   // this is a last guard. The image is stored, so a requeue only retries the
   // caption.
-  if (!validateSeasonalPolaroidMemo(memoResult.memo, promptAnswers).valid) {
+  if (memoResult && !validateSeasonalPolaroidMemo(memoResult.memo, promptAnswers).valid) {
     await requeueSeasonalJob(job, "seasonal_memo_invalid");
     return;
   }
@@ -270,7 +271,7 @@ async function processSeasonalPolaroidJob(job: AiGenerationJob): Promise<void> {
     resultId,
     petId: payload.petId ?? null,
     image: { kind: "private-object", objectKey: resultPath, mimeType: "image/jpeg" },
-    memo: memoResult.memo,
+    ...(memoResult ? { memo: memoResult.memo } : {}),
     themeId: validated.answers.themeId,
     // The legacy result schema keeps this field, but art-style requests have
     // no user-selected costume to persist.
@@ -285,18 +286,20 @@ async function processSeasonalPolaroidJob(job: AiGenerationJob): Promise<void> {
       occasionId: validated.answers.occasionId || null,
       ...(preserveOriginalScene ? { generationMode: "preserve-original-scene" as const } : {}),
       imageModel,
-      textModel: memoResult.modelUsed,
       generatedAt: new Date().toISOString(),
       referenceCount: imageReferenceCount,
-      memoFallback: memoResult.fallback,
-      memoVision: memoResult.vision,
-      // Safe telemetry for first-attempt success tracking: counts and
-      // allow-listed codes only, never caption or questionnaire text.
-      memoAttempts: memoResult.attempts,
-      memoFirstAttemptValid: memoResult.firstAttemptValid,
-      memoFailureCodes: memoResult.failureCodes,
-      memoRepairCodes: memoResult.repairCodes,
-      memoFailureDetails: memoResult.failureDetails,
+      ...(memoResult ? {
+        textModel: memoResult.modelUsed,
+        memoFallback: memoResult.fallback,
+        memoVision: memoResult.vision,
+        // Safe telemetry for first-attempt success tracking: counts and
+        // allow-listed codes only, never caption or questionnaire text.
+        memoAttempts: memoResult.attempts,
+        memoFirstAttemptValid: memoResult.firstAttemptValid,
+        memoFailureCodes: memoResult.failureCodes,
+        memoRepairCodes: memoResult.repairCodes,
+        memoFailureDetails: memoResult.failureDetails,
+      } : { presentation: "composition-v1" }),
     },
     // Gallery persistence is completed atomically by the Seasonal completion
     // RPC; save/download proof remains separate from the existing Letter and

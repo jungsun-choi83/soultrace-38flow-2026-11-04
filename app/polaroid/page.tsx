@@ -42,6 +42,8 @@ export default async function PolaroidPage({
   const initialMemoryAssetId = Array.isArray(rawMemoryAssetId) ? rawMemoryAssetId[0] : rawMemoryAssetId;
   return (
     <PolaroidEntry
+      key={JSON.stringify([authUser.id, initialPetId, initialMemoryEntryId, initialMemoryAssetId])}
+      ownerId={authUser.id}
       generationEnabled={isSeasonalPolaroidEnabled()}
       yearRoundEnabled={isYearRoundPolaroidEnabled()}
       christmasEnabled={isChristmasPolaroidEnabled()}
@@ -51,6 +53,7 @@ export default async function PolaroidPage({
       resumeDraft={resumeDraft}
       initialMemoryEntryId={initialMemoryEntryId}
       initialMemoryAssetId={initialMemoryAssetId}
+      startAtPhotoPicker={Boolean(initialPetId)}
     />
   );
 }

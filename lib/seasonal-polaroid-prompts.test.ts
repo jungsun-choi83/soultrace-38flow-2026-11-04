@@ -808,7 +808,7 @@ test("server generator reuses Visual Memory image fallback and chat safety utili
   assert.match(generator, /response_format: seasonalMemoResponseFormat\(answers\.locale as "en" \| "ko"\)/);
   assert.match(generator, /for \(let attempt = 0; attempt < 2; attempt \+= 1\)/);
   assert.match(generator, /fallbackSeasonalPolaroidMemo/);
-  assert.match(generator, /gpt-4o-mini/);
+  assert.match(generator, /gpt-6-luna/);
 });
 
 test("Chime regression: an unfinished last line or a dangling line break is rejected", () => {

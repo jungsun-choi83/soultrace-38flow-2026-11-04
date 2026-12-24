@@ -1,35 +1,50 @@
+"use client";
+
 import type { LifeStatus } from "@/lib/pet-first-archive";
 import { type StoryTab } from "@/lib/story-tabs";
 import Link from "next/link";
+import { PetThemeController } from "@/components/pet-theme-controller";
 
 import { TabPendingMark } from "./tab-pending-mark";
 
 export type { StoryTab };
 
-const TABS: StoryTab[] = ["home", "memories", "create", "pet"];
+const LIVING_TABS: StoryTab[] = ["home", "memories", "create", "pet"];
+const MEMORIAL_TABS: StoryTab[] = ["home", "journey", "memories", "pet"];
 
 export function StoryTabbar({
   current,
   labels,
   hrefs,
+  petId = null,
+  lifeStatus,
+  className = "",
+  contentClassName = "",
 }: {
   current: StoryTab;
   labels: Record<StoryTab, string>;
   hrefs: Record<StoryTab, string>;
+  petId?: string | null;
   lifeStatus?: LifeStatus | null;
+  className?: string;
+  contentClassName?: string;
 }) {
+  const tabs = lifeStatus === "memorial" ? MEMORIAL_TABS : LIVING_TABS;
   return (
-    <nav aria-label="SoulTrace" className="st-tabbar">
-      <div className="mx-auto grid max-w-xl grid-cols-4 gap-0.5 px-1 py-1">
-        {TABS.map((tab) => (
-          <Link key={tab} href={hrefs[tab]} prefetch={false} aria-current={current === tab ? "page" : undefined} className="st-tab relative z-[1]">
-            <TabIcon tab={tab} />
-            <span>{labels[tab]}</span>
-            <TabPendingMark />
-          </Link>
-        ))}
-      </div>
-    </nav>
+    <>
+      <PetThemeController petId={petId} lifeStatus={lifeStatus} />
+      <nav aria-label="SoulTrace" className={`st-tabbar ${lifeStatus === "memorial" ? "st-tabbar-memorial" : ""} ${className}`}>
+        <div className={`mx-auto grid max-w-xl grid-cols-4 gap-0.5 px-1 py-1 ${contentClassName}`}>
+          {tabs.map((tab) => (
+            <Link key={tab} href={hrefs[tab]} prefetch={false} aria-current={current === tab ? "page" : undefined} className="st-tab relative z-[1]">
+              <TabIcon tab={tab} />
+              <span>{labels[tab]}</span>
+              <TabPendingMark />
+            </Link>
+          ))}
+        </div>
+      </nav>
+    </>
   );
 }
 
@@ -41,6 +56,11 @@ function TabIcon({ tab }: { tab: StoryTab }) {
           <path d="M4 11.5 12 5l8 6.5" />
           <path d="M6.5 10v8.5h11V10" />
           <path d="M10.5 18.5v-4h3v4" />
+        </>
+      ) : tab === "journey" ? (
+        <>
+          <path d="M5 20V8l7-4 7 4v12" />
+          <path d="M9 12h6M9 15h6M9 18h4" />
         </>
       ) : tab === "memories" ? (
         <>

@@ -6,6 +6,8 @@ import { useLocale } from "@/components/locale-provider";
 import { entryHomePath, writeEntryBranch, type EntryBranch } from "@/lib/entry-branch";
 import { CLEAN_ART } from "@/lib/design-art";
 import { POSE_ART } from "@/lib/pose-art";
+import { useRouter } from "next/navigation";
+import { useState, type MouseEvent } from "react";
 import Link from "next/link";
 
 const COPY = {
@@ -21,6 +23,7 @@ const COPY = {
     memorialBody: "소중했던 순간을 오래 간직해요.",
     login: "이미 계정이 있어요 · 로그인",
     back: "뒤로",
+    saveError: "상태를 저장하지 못했어요. 다시 시도해 주세요.",
   },
   en: {
     eyebrow: "SOULTRACE · FIRST CHOICE",
@@ -34,17 +37,46 @@ const COPY = {
     memorialBody: "Keep the moments that mattered.",
     login: "I already have an account · Sign in",
     back: "Back",
+    saveError: "We couldn't save this pet's status. Please try again.",
   },
 } as const;
 
 export function EntryChoice({ petId = null }: { petId?: string | null }) {
+  const router = useRouter();
   const { lang } = useLocale();
   const copy = COPY[lang === "en" ? "en" : "ko"];
   const body = lang === "ko" ? "break-keep" : "";
+  const [savingBranch, setSavingBranch] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
-  const remember = (branch: EntryBranch) => {
-    writeEntryBranch(window.sessionStorage, branch);
-  };
+  async function choose(branch: EntryBranch, event: MouseEvent<HTMLAnchorElement>) {
+    if (!petId) {
+      writeEntryBranch(window.sessionStorage, branch);
+      return;
+    }
+    event.preventDefault();
+    if (savingBranch) return;
+    setSavingBranch(true);
+    setSaveError(false);
+    try {
+      const response = await fetch(`/api/my/pets/${encodeURIComponent(petId)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ lifeStatus: branch }),
+      });
+      if (!response.ok) {
+        setSaveError(true);
+        setSavingBranch(false);
+        return;
+      }
+      writeEntryBranch(window.sessionStorage, branch);
+      router.replace(entryHomePath(branch, petId));
+      router.refresh();
+    } catch {
+      setSaveError(true);
+      setSavingBranch(false);
+    }
+  }
 
   return (
     <main className={`flex h-[100svh] flex-col overflow-hidden bg-[#e7f0f4] text-[#1e4d3a] ${body}`}>
@@ -72,7 +104,8 @@ export function EntryChoice({ petId = null }: { petId?: string | null }) {
           <ChoiceCard
             testId="living-choice"
             href={entryHomePath("living", petId)}
-            onChoose={() => remember("living")}
+            onChoose={(event) => void choose("living", event)}
+            disabled={savingBranch}
             src={POSE_ART.shibaSpring}
             badge={copy.livingBadge}
             title={copy.livingTitle}
@@ -82,7 +115,8 @@ export function EntryChoice({ petId = null }: { petId?: string | null }) {
           <ChoiceCard
             testId="memorial-choice"
             href={entryHomePath("memorial", petId)}
-            onChoose={() => remember("memorial")}
+            onChoose={(event) => void choose("memorial", event)}
+            disabled={savingBranch}
             src={CLEAN_ART.memorialHero}
             badge={copy.memorialBadge}
             title={copy.memorialTitle}
@@ -92,6 +126,7 @@ export function EntryChoice({ petId = null }: { petId?: string | null }) {
         </div>
 
         <div className="shrink-0 pt-4">
+          {saveError ? <p role="alert" className="mb-2 text-center text-sm text-[#8d423d]">{copy.saveError}</p> : null}
           <Link href="/auth?returnTo=%2Fdashboard&mode=signin" className="flex min-h-11 w-full items-center justify-center rounded-full bg-[#55603a] px-4 text-center text-sm font-semibold text-[#f6ebe3]">
             {copy.login}
           </Link>
@@ -105,6 +140,7 @@ function ChoiceCard({
   testId,
   href,
   onChoose,
+  disabled,
   src,
   badge,
   title,
@@ -113,7 +149,8 @@ function ChoiceCard({
 }: {
   testId: string;
   href: string;
-  onChoose: () => void;
+  onChoose: (event: MouseEvent<HTMLAnchorElement>) => void;
+  disabled: boolean;
   src: string;
   badge: string;
   title: string;
@@ -125,7 +162,8 @@ function ChoiceCard({
       data-testid={testId}
       href={href}
       onClick={onChoose}
-      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[20px] border border-[#d9c2b0] bg-[#f8f1ea]"
+      aria-disabled={disabled}
+      className={`flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[20px] border border-[#d9c2b0] bg-[#f8f1ea] ${disabled ? "pointer-events-none opacity-70" : ""}`}
     >
       <span className="relative mx-2 mt-2 min-h-[7.5rem] flex-1 overflow-hidden rounded-[14px] bg-[#f6ebe3]">
         {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -114,6 +114,11 @@ export function petCreationContinuePath(
 ): string | null {
   const destination = safeAuthReturnPath(returnTo, "/dashboard");
   const parsed = new URL(destination, INTERNAL_ORIGIN);
+  if (parsed.pathname === "/my-polaroids") {
+    parsed.searchParams.delete("petId");
+    parsed.searchParams.set("petId", petId);
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  }
   if (!["/living", "/memorial", "/polaroid"].includes(parsed.pathname)) return null;
   parsed.searchParams.delete("pet");
   parsed.searchParams.delete("petId");
