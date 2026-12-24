@@ -1,9 +1,9 @@
 import { entryHomePath, petHomeHref } from "./entry-branch.ts";
-import { memoriesMonthHref } from "./memory-library.ts";
+import { memorialJourneyHref, memoriesHref, memoriesMonthHref, memoriesTimelineHref } from "./memory-library.ts";
 import type { LifeStatus } from "@/lib/pet-first-archive";
 import type { PetFirstCopy } from "@/lib/storybook-copy";
 
-export type StoryTab = "home" | "memories" | "create" | "pet";
+export type StoryTab = "home" | "journey" | "memories" | "create" | "pet";
 
 /**
  * Where Home (the tab and the logo) goes from a screen.
@@ -35,7 +35,12 @@ export function storyTabHrefs(
   if (status === "living" || status === "memorial") createQuery.set("branch", status);
   return {
     home: storyHomeHref(petId, signedIn, lifeStatus),
-    memories: memoriesMonthHref(petId),
+    journey: memorialJourneyHref(petId),
+    memories: lifeStatus === "living"
+      ? memoriesTimelineHref(petId, "living")
+      : lifeStatus === "memorial"
+        ? memoriesHref(petId, "memorial")
+        : memoriesMonthHref(petId),
     create: createQuery.size ? `/create?${createQuery.toString()}` : "/create",
     pet: petId ? `/my/pets?pet=${encodeURIComponent(petId)}` : "/my/pets",
   };
@@ -43,13 +48,15 @@ export function storyTabHrefs(
 
 export function storyTabLabels(
   copy: Pick<PetFirstCopy, "tabs" | "myPets">,
-  _lifeStatus: LifeStatus | null = null,
+  lifeStatus: LifeStatus | null = null,
 ): Record<StoryTab, string> {
+  const korean = copy.tabs.home === "홈";
   return {
     home: copy.tabs.home,
-    memories: copy.tabs.memories,
+    journey: korean ? "여정" : "Journey",
+    memories: lifeStatus === "living" ? (korean ? "여정" : "Journey") : copy.tabs.memories,
     create: copy.tabs.create,
-    pet: copy.myPets,
+    pet: lifeStatus === "living" || lifeStatus === "memorial" ? (korean ? copy.tabs.pet : "My Pet") : copy.myPets,
   };
 }
 
@@ -62,6 +69,7 @@ export function storyTabProps(
   return {
     labels: storyTabLabels(copy, lifeStatus),
     hrefs: storyTabHrefs(petId, signedIn, lifeStatus),
+    petId,
     lifeStatus: (lifeStatus ?? "unspecified") as LifeStatus,
   };
 }

@@ -1,4 +1,5 @@
 export type SavedSeasonalPolaroid = {
+  source: "seasonal" | "free-trial";
   resultId: string;
   petId: string | null;
   petName: string;
@@ -7,9 +8,9 @@ export type SavedSeasonalPolaroid = {
   themeId: string;
   occasionId: string | null;
   costumeId: string;
-  memoLines: [string, string, string, string];
-  memoLocale: "ko" | "en";
+  presentation?: "composition-v1";
   createdAt: string;
+  aspectRatio?: "3:4" | "1:1" | "4:5";
 };
 
 export async function fetchMyPolaroids(signal?: AbortSignal, petId?: string | null): Promise<SavedSeasonalPolaroid[]> {
@@ -30,8 +31,11 @@ export async function fetchMyPolaroids(signal?: AbortSignal, petId?: string | nu
   return body.results.flatMap((value) => {
     if (!value || typeof value !== "object") return [];
     const row = value as Record<string, unknown>;
-    const lines = row.memoLines;
+    if (petId && row.petId !== petId) return [];
+    const source = row.source === "free-trial" ? "free-trial" : row.source === "seasonal" || row.source === undefined ? "seasonal" : null;
+    const composition = source === "seasonal" && row.presentation === "composition-v1";
     if (
+      !source ||
       typeof row.resultId !== "string" ||
       !(typeof row.petId === "string" || row.petId === null || row.petId === undefined) ||
       typeof row.petName !== "string" ||
@@ -40,14 +44,11 @@ export async function fetchMyPolaroids(signal?: AbortSignal, petId?: string | nu
       typeof row.themeId !== "string" ||
       !(typeof row.occasionId === "string" || row.occasionId === null || row.occasionId === undefined) ||
       typeof row.costumeId !== "string" ||
-      !Array.isArray(lines) ||
-      lines.length !== 4 ||
-      !lines.every((line) => typeof line === "string") ||
-      (row.memoLocale !== "ko" && row.memoLocale !== "en") ||
       typeof row.createdAt !== "string"
     ) return [];
     return [{
       resultId: row.resultId,
+      source,
       petId: typeof row.petId === "string" ? row.petId : null,
       petName: row.petName,
       species: row.species,
@@ -55,13 +56,15 @@ export async function fetchMyPolaroids(signal?: AbortSignal, petId?: string | nu
       themeId: row.themeId,
       occasionId: typeof row.occasionId === "string" ? row.occasionId : null,
       costumeId: row.costumeId,
-      memoLines: lines as [string, string, string, string],
-      memoLocale: row.memoLocale,
+      ...(composition ? { presentation: "composition-v1" as const } : {}),
       createdAt: row.createdAt,
+      ...(row.aspectRatio === "3:4" || row.aspectRatio === "1:1" || row.aspectRatio === "4:5" ? { aspectRatio: row.aspectRatio } : {}),
     }];
   });
 }
 
-export function myPolaroidImageUrl(resultId: string): string {
-  return `/api/account-result/seasonal-polaroid?resultId=${encodeURIComponent(resultId)}`;
+export function myPolaroidImageUrl(resultId: string, source: SavedSeasonalPolaroid["source"]): string {
+  return source === "free-trial"
+    ? `/api/try/results/${encodeURIComponent(resultId)}`
+    : `/api/account-result/seasonal-polaroid?resultId=${encodeURIComponent(resultId)}`;
 }

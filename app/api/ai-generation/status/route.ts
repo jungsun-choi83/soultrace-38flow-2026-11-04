@@ -46,7 +46,7 @@ function seasonalStatusResult(
       mimeType: imageRecord.mimeType === "image/png" ? "image/png" : "image/jpeg",
       accessToken: imageAccessToken,
     },
-    memo: result.memo ?? null,
+    ...(result.memo ? { memo: result.memo } : {}),
     themeId: result.themeId ?? null,
     costumeId: result.costumeId ?? null,
     pet: result.pet ?? null,
@@ -110,7 +110,11 @@ export async function GET(request: Request) {
       return seasonalPrivateResponse({
         status: "succeeded",
         jobId,
-        result: seasonalStatusResult(job.result, imageAccessToken),
+        result: {
+          ...seasonalStatusResult(job.result, imageAccessToken),
+          // The owner-linked RPC commits the gallery row and succeeded state together.
+          saved: Boolean(job.owner_identity_hash && job.result.petId),
+        },
       });
     }
     return Response.json({

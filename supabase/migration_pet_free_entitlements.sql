@@ -3,7 +3,7 @@
 
 create table if not exists public.pet_free_entitlements (
   entitlement_id uuid primary key default gen_random_uuid(),
-  pet_id uuid not null references public.soul_trace_pets (pet_id) on delete restrict,
+  pet_id uuid not null references public.soul_trace_pets (pet_id) on delete cascade,
   grant_kind text not null default 'polaroid_first' check (grant_kind = 'polaroid_first'),
   status text not null default 'available' check (status in ('available', 'reserved', 'consumed')),
   idempotency_key text unique check (idempotency_key is null or idempotency_key ~ '^[A-Za-z0-9_-]{8,80}$'),
@@ -16,7 +16,7 @@ create table if not exists public.pet_free_entitlements (
 
 create table if not exists public.generation_jobs (
   job_id uuid primary key default gen_random_uuid(),
-  pet_id uuid not null references public.soul_trace_pets (pet_id) on delete restrict,
+  pet_id uuid not null references public.soul_trace_pets (pet_id) on delete cascade,
   owner_user_id uuid,
   guest_session_id uuid,
   kind text not null default 'polaroid' check (kind = 'polaroid'),
@@ -28,6 +28,19 @@ create table if not exists public.generation_jobs (
   updated_at timestamptz not null default now()
 );
 
+-- Keep existing pet and account deletion behavior: deleting a pet cascades its
+-- free entitlement and generation job rather than being blocked by RESTRICT.
+alter table public.pet_free_entitlements
+  drop constraint if exists pet_free_entitlements_pet_id_fkey;
+alter table public.pet_free_entitlements
+  add constraint pet_free_entitlements_pet_id_fkey
+  foreign key (pet_id) references public.soul_trace_pets (pet_id) on delete cascade;
+alter table public.generation_jobs
+  drop constraint if exists generation_jobs_pet_id_fkey;
+alter table public.generation_jobs
+  add constraint generation_jobs_pet_id_fkey
+  foreign key (pet_id) references public.soul_trace_pets (pet_id) on delete cascade;
+
 create unique index if not exists pet_free_entitlements_one_polaroid_idx
   on public.pet_free_entitlements (pet_id) where grant_kind = 'polaroid_first';
 
@@ -35,6 +48,8 @@ alter table public.pet_free_entitlements enable row level security;
 alter table public.generation_jobs enable row level security;
 revoke all on table public.pet_free_entitlements from public, anon, authenticated;
 revoke all on table public.generation_jobs from public, anon, authenticated;
+grant select, insert, update, delete on table public.pet_free_entitlements to service_role;
+grant select, insert, update, delete on table public.generation_jobs to service_role;
 
 create or replace function public.reserve_pet_free_polaroid(
   p_pet_id uuid,
@@ -115,3 +130,5 @@ $$;
 
 revoke all on function public.reserve_pet_free_polaroid(uuid, uuid, text, text) from public, anon, authenticated;
 revoke all on function public.finish_pet_free_polaroid(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.reserve_pet_free_polaroid(uuid, uuid, text, text) to service_role;
+grant execute on function public.finish_pet_free_polaroid(uuid, boolean) to service_role;

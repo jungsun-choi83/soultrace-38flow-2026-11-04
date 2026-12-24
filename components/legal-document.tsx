@@ -1,3 +1,4 @@
+import Link from "next/link";
 import styles from "@/app/privacy-policy/privacy-policy.module.css";
 
 type LegalRun = { text: string; bold: boolean };
@@ -137,6 +138,7 @@ export function LegalDocument({ content, lang }: { content: LegalDocumentContent
     <main className={styles.page}>
       <article className={`${styles.document} ${lang === "ko" ? styles.documentKorean : styles.documentEnglish}`}>
         <header className={styles.documentHeader}>
+          <Link href="/settings" className={styles.backLink}>{lang === "ko" ? "계정 및 설정으로 돌아가기" : "Back to Account & Settings"}</Link>
           <p className={styles.kicker}>SOUL TRACE / ETERNAL BEAM · TVA</p>
           <h1 className={styles.title}><RichText runs={title.runs} /></h1>
           <p className={styles.subtitle}><RichText runs={subtitle.runs} /></p>

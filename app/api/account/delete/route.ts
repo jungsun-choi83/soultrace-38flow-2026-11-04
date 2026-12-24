@@ -6,6 +6,9 @@ import { aiGenerationIdentityHash } from "@/lib/ai-generation-guard";
 
 export const dynamic = "force-dynamic";
 
+// Where lib/free-trial-persistence-server.ts keeps trial uploads and results.
+const FREE_TRIAL_BUCKET = "free-trial-results";
+
 type Row = Record<string, unknown>;
 type QueryResult = { data: unknown; error: { code?: string; message?: string } | null };
 type Query = PromiseLike<QueryResult> & {
@@ -20,7 +23,12 @@ type StorageBucket = {
   list(path: string, options: { limit: number; offset: number }): Promise<{ data: StorageFile[] | null; error: { message?: string } | null }>;
   remove(paths: string[]): Promise<{ error: { message?: string } | null }>;
 };
-type StorageClient = { storage: { from(bucket: string): StorageBucket } };
+type StorageClient = {
+  storage: {
+    from(bucket: string): StorageBucket;
+    listBuckets(): Promise<{ data: { id: string }[] | null; error: { message?: string } | null }>;
+  };
+};
 
 function isSameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
@@ -111,7 +119,7 @@ export async function POST(request: Request) {
 
   try {
     const ownerIdentityHash = aiGenerationIdentityHash(user.email);
-    const [submissions, legacyProfiles, seasonalResults, freeTrialResults, generationJobs] = await Promise.all([
+    const [submissions, legacyProfiles, seasonalResults, freeTrialResults, freeTrialPets, generationJobs] = await Promise.all([
       optionalRows(db, "soul_trace_submissions", "owner_user_id", user.id, "letter_id,hero_image_ref"),
       (async () => {
         const { data, error } = await db.from("soul_trace_profiles").select("letter_id,hero_image_ref,stamp_photo_ref")
@@ -124,6 +132,7 @@ export async function POST(request: Request) {
       })(),
       optionalRows(db, "seasonal_polaroid_results", "owner_user_id", user.id, "job_id,image_object_key"),
       optionalRows(db, "free_trial_results", "owner_user_id", user.id, "object_key"),
+      optionalRows(db, "free_trial_pets", "owner_user_id", user.id, "original_photo_object_key"),
       ownerIdentityHash
         ? optionalRows(db, "ai_generation_jobs", "owner_identity_hash", ownerIdentityHash, "input_storage_path")
         : Promise.resolve([]),
@@ -145,11 +154,18 @@ export async function POST(request: Request) {
         objects.set("ai-generation-inputs", paths);
       }
     }
-    for (const row of freeTrialResults) addObjectPath(objects, "ai-generation-inputs", row.object_key);
+    for (const row of freeTrialResults) addObjectPath(objects, FREE_TRIAL_BUCKET, row.object_key);
+    for (const row of freeTrialPets) addObjectPath(objects, FREE_TRIAL_BUCKET, row.original_photo_object_key);
     for (const row of generationJobs) addObjectPath(objects, "ai-generation-inputs", row.input_storage_path);
 
-    // Archive uploads use the authenticated owner's UUID as the first folder.
-    for (const bucketName of ["life-archive-photos", "life-archive-videos"]) {
+    // Archive and journal uploads use the authenticated owner's UUID as the first folder.
+    // The journal bucket exists only once its migration is applied.
+    const buckets = await storage.storage.listBuckets();
+    if (buckets.error) throw new Error("storage_list_failed");
+    const journalBuckets = (buckets.data ?? []).some((bucket) => bucket.id === "private-mood-journal")
+      ? ["private-mood-journal"]
+      : [];
+    for (const bucketName of ["life-archive-photos", "life-archive-videos", ...journalBuckets]) {
       const bucket = storage.storage.from(bucketName);
       const accountObjects = await listTree(bucket, user.id);
       const paths = objects.get(bucketName) ?? new Set<string>();

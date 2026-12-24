@@ -31,13 +31,17 @@ test("homepage and letter result do not show Kickstarter", () => {
   assert.doesNotMatch(flow, /Kickstarter|KICKSTARTER|kickstarter-promo/);
 });
 
-test("splash is followed by the free polaroid start, and the archive choice stays available", () => {
+test("landing opens directly on the free polaroid start, and the archive choice stays available", () => {
   const choice = readFileSync("components/entry-choice.tsx", "utf8");
   const start = readFileSync("components/free-trial-start.tsx", "utf8");
-  assert.match(page, /<HomeEntry>/);
+  assert.doesNotMatch(page, /HomeEntry/);
   assert.match(page, /<FreeTrialStart \/>/);
-  assert.match(start, /우리아이 첫 폴라로이드 만들기/);
-  assert.doesNotMatch(start, /첫 폴라로이드 무료|eyebrow/);
+  assert.match(start, /반려동물의 마음을/);
+  assert.match(start, /평생의 기억으로 남기세요/);
+  assert.match(start, /Your Pet's Eternal Presence/);
+  assert.match(start, /이미 계정이 있어요 · 로그인/);
+  assert.match(start, /소개 건너뛰기/);
+  assert.doesNotMatch(start, /영구|평생 보관|permanently preserved/i);
   assert.match(start, /href="\/try"/);
   assert.match(choice, /entryHomePath\("living"/);
   assert.match(choice, /entryHomePath\("memorial"/);
@@ -56,7 +60,7 @@ test("splash is followed by the free polaroid start, and the archive choice stay
 
 test("root partner routing and the welcome alias remain intact", () => {
   assert.match(page, /FreeTrialStart/);
-  assert.match(page, /HomeEntry/);
+  assert.doesNotMatch(page, /HomeEntry/);
   assert.match(page, /resolvePartnerCode/);
   assert.match(page, /PartnerEntryRedirect/);
   assert.match(page, /PartnerEntryFallback/);
@@ -68,7 +72,7 @@ test("root partner routing and the welcome alias remain intact", () => {
 });
 
 test("homepage still lives at / and is not replaced by splash", () => {
-  assert.match(page, /<HomeEntry>/);
+  assert.doesNotMatch(page, /HomeEntry/);
   assert.match(page, /<FreeTrialStart \/>/);
   assert.doesNotMatch(page, /redirect\("\/splash"\)|href="\/splash"/);
 });

@@ -1,6 +1,7 @@
 import { isMissingRelationError, isUuid, parseTextMemory } from "@/lib/pet-first-archive";
 import { rememberMissingTimeline, skipPetTimelineQuery } from "@/lib/pet-first-archive-data";
 import {
+  isMoodJournalItem,
   memoryPatchRow,
   parseMemoryPatch,
   readOptionalMemoryRows,
@@ -23,6 +24,7 @@ import { after } from "next/server";
 import { privateJson, requireOwnedPet } from "@/lib/pet-first-archive-server";
 import { requirePetAccess } from "@/lib/pet-family-server";
 import { persistedPolaroidOccasionId } from "@/lib/seasonal-polaroid-occasion";
+import { visibleArchiveLetters } from "@/lib/letter-archive-state";
 
 type AssetRow = {
   asset_id: string;
@@ -77,6 +79,8 @@ export async function GET(
   // Screens that show photos wide ask for large display copies instead of the originals.
   const displayOptions = { large: wantsLargeDisplay(searchParams.get("display")) };
   // The Polaroid and Letter folders do not show the timeline, so it is not read for them.
+  const lettersOnly = scope === "meta" && searchParams.get("only") === "letters";
+  const journeyOnly = scope === "all" && searchParams.get("only") === "journey";
   const readTimeline = scope !== "meta";
   const noRows = { data: [] as never[], error: null };
   const readEntries = (select: string) => access.supabase
@@ -106,13 +110,13 @@ export async function GET(
       .eq("owner_user_id", access.user.id)
       .eq("pet_id", access.pet.pet_id)
       .order("created_at", { ascending: false }),
-    ownerOnly(() => readOptionalMemoryRows(() => access.supabase
+    journeyOnly ? NO_OPTIONAL_ROWS : ownerOnly(() => readOptionalMemoryRows(() => access.supabase
       .from("soul_trace_submissions")
       .select("submission_id, letter_id, letter_title, generated_letter, generation_locale, created_at")
       .eq("owner_user_id", access.user.id)
       .eq("pet_id", access.pet.pet_id)
       .order("created_at", { ascending: false })), NO_OPTIONAL_ROWS),
-    ownerOnly(() => readOptionalMemoryRows(() => access.supabase
+    lettersOnly || journeyOnly ? NO_OPTIONAL_ROWS : ownerOnly(() => readOptionalMemoryRows(() => access.supabase
       .from("seasonal_polaroid_results")
       .select("result_id, pet_id, pet_name, theme_id, generation_metadata, memo_line_1, memo_line_2, memo_line_3, memo_line_4, created_at")
       .eq("owner_user_id", access.user.id)
@@ -128,6 +132,17 @@ export async function GET(
     return privateJson({ error: "unavailable" }, 503);
   }
   const entryRows = (entriesResult.error ? [] : entriesResult.data ?? []) as unknown as EntryRow[];
+  // Classified journal entries stay out of Memories even after a rename. Only the
+  // owner can read the classification; family rows are withheld by the database.
+  const journalMarks = !readTimeline || !isOwner ? noRows : await access.supabase
+    .from("pet_timeline_private_entries")
+    .select("entry_id")
+    .eq("owner_user_id", access.user.id);
+  if (journalMarks.error && !isMissingRelationError(journalMarks.error.code)) {
+    console.error("[pet-first] journal classification failed", { code: journalMarks.error.code });
+    return privateJson({ error: "unavailable" }, 503);
+  }
+  const journalIds = new Set(((journalMarks.data ?? []) as { entry_id: string }[]).map((mark) => mark.entry_id));
 
   const polaroidSchemaMissing = polaroidsRead.errorCode === "42703"
     || polaroidsRead.errorCode === "PGRST204"
@@ -149,7 +164,11 @@ export async function GET(
   type TextRow = { memory_id: string; title: string | null; story: string | null; memory_date: string | null; created_at: string };
 
   // Every memory with its private media, newest first, before anything is signed.
-  const rawEntries = entryRows.map((entry) => ({
+  const rawEntries = entryRows
+    // Older Mood Journal installations stored private notes in the timeline as
+    // specially titled text entries. Never include those in a family archive.
+    .filter((entry) => !journalIds.has(entry.entry_id) && (isOwner || !isMoodJournalItem(entry)))
+    .map((entry) => ({
     entryId: entry.entry_id,
     kind: entry.kind,
     title: entry.title,
@@ -162,7 +181,7 @@ export async function GET(
     // Only the owner may edit or delete; a family member's screen shows no controls.
     deletable: isOwner,
     assets: [...(entry.pet_timeline_assets ?? [])].sort((a, b) => a.asset_order - b.asset_order) as SignableAsset[],
-  }));
+    }));
   const rawLegacy = [
     ...((legacyPhotos.data ?? []) as MomentRow[]).map((moment) => ({
       entryId: moment.moment_id,
@@ -256,7 +275,11 @@ export async function GET(
     // Older uploads get their smaller copies after this response, a few at a time.
     after(() => backfillDerived(access.supabase, missingDerivedItems({ thumb: missingThumbnails, display: missingDisplays })));
   }
-  const letters = savedLetters.rows.map((letter) => ({
+  if (lettersOnly && savedLetters.errorCode) return privateJson({ error: "letters_unavailable" }, 503);
+  const archivedLetters = await visibleArchiveLetters(savedLetters.rows).catch(() => null);
+  if (lettersOnly && !archivedLetters) return privateJson({ error: "letters_unavailable" }, 503);
+  const letters = (archivedLetters ?? []).map((letter) => ({
+    petId,
     submissionId: letter.submission_id,
     letterId: letter.letter_id,
     title: letter.letter_title,
@@ -269,7 +292,7 @@ export async function GET(
     petName: result.pet_name,
     themeId: result.theme_id,
     occasionId: persistedPolaroidOccasionId(result.generation_metadata, result.theme_id),
-    memo: [result.memo_line_1, result.memo_line_2, result.memo_line_3, result.memo_line_4].join("\n"),
+    memo: [result.memo_line_1, result.memo_line_2, result.memo_line_3, result.memo_line_4].filter(Boolean).join("\n"),
     createdAt: result.created_at,
     imageUrl: `/api/account-result/seasonal-polaroid?resultId=${encodeURIComponent(result.result_id)}`,
   }));

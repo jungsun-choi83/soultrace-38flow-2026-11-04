@@ -5,7 +5,7 @@ import { PetProfileForm } from "@/components/pet-profile-form";
 import { StorybookShell } from "@/components/pet-form-shell";
 import { authEntryForPage } from "@/lib/auth-redirect";
 import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
-import { loadPetProfile } from "@/lib/pet-first-archive-data";
+import { loadMemoriesPets, loadPetProfile } from "@/lib/pet-first-archive-data";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
@@ -37,12 +37,15 @@ export default async function EditPetPage({
   const result = await loadPetProfile(supabase, user.id, petId);
   if (result.status === "unavailable") notFound();
   if (result.status === "not_found") notFound();
+  const pets = await loadMemoriesPets(supabase, user.id);
+  const avatarUrl = pets?.find((pet) => pet.petId === result.profile.petId)?.avatarUrl ?? null;
 
   return (
     <StorybookShell backHref={`/my/pets/${encodeURIComponent(petId)}?pet=${encodeURIComponent(petId)}`} titleKey="editPet" petId={petId} lifeStatus={result.profile.lifeStatus}>
       <PetProfileForm
         mode="edit"
         petId={result.profile.petId}
+        photoPreviewUrl={avatarUrl}
         continueTo={rawContinueTo ?? null}
         initialError={rawPhotoError === "1" ? "photo" : null}
         initial={{

@@ -1,11 +1,18 @@
 "use client";
 
+import { CompositionPrint } from "./composition-print";
+import { useSearchParams } from "next/navigation";
+import { changeResultUrl, ResultRecovery, newResultKey } from "./polaroid-result-navigation";
+
 /* eslint-disable @next/next/no-img-element -- Phase 2 previews use local blob URLs and stay client-side. */
 
 import { LanguageToggle } from "@/components/language-toggle";
 import { BackNavLink, useBackHref, useWithBack } from "@/components/storybook/story-back";
 import { BrandMark } from "@/components/storybook/brand-mark";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
+import { PolaroidPhotoPicker, type PolaroidArchivePhoto } from "@/components/polaroid-photo-picker";
+import { PolaroidComposeScreen } from "@/components/polaroid-compose-screen";
+import { PetThemeController } from "@/components/pet-theme-controller";
 import { readEntryBranch } from "@/lib/entry-branch";
 import { petFirstCopy } from "@/lib/pet-first-archive";
 import { storyTabProps } from "@/lib/story-tabs";
@@ -64,13 +71,15 @@ import {
   type SeasonalPolaroidPreviewResult,
 } from "@/lib/seasonal-polaroid-client";
 import { getOccasionQuestions } from "@/lib/occasion-questions";
-import { MAX_OCCASION_ANSWER_LENGTH, type SeasonalPolaroidQuestionnaire, type SeasonalPolaroidResult } from "@/lib/seasonal-polaroid-contract";
+import { isPolaroidOccasionMissing, MAX_OCCASION_ANSWER_LENGTH, type SeasonalPolaroidQuestionnaire, type SeasonalPolaroidResult } from "@/lib/seasonal-polaroid-contract";
 import { clearPendingResultSave, readPendingResultSave, writePendingResultSave } from "@/lib/pending-result-save";
 import { SEASONAL_POLAROID_FRAME_BASE_CLASS, SeasonalPolaroidFrame } from "@/components/seasonal-polaroid-frame";
 import { exportSeasonalPolaroidPng } from "@/lib/seasonal-polaroid-export";
-import { LuRefreshCw } from "react-icons/lu";
+import { LuArchive, LuCheck, LuDownload, LuPlus, LuChevronLeft, LuShare2 } from "@/components/icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
+
+const COMPOSE_TRIAL_THEME_IDS = ["spring-picnic", "summer-park", "autumn-walk", "sunny-window"] as const;
 
 type Step = 1 | 2 | 3 | 4;
 type WhisperTrigger =
@@ -115,6 +124,7 @@ const OTP_VALIDITY_MS = 300_000;
 const OTP_RESEND_COOLDOWN_MS = 30_000;
 
 type PolaroidEntryProps = {
+  ownerId: string;
   /** Server-derived flag. It intentionally defaults to false. */
   generationEnabled?: boolean;
   yearRoundEnabled?: boolean;
@@ -125,6 +135,7 @@ type PolaroidEntryProps = {
   resumeDraft?: boolean;
   initialMemoryEntryId?: string | null;
   initialMemoryAssetId?: string | null;
+  startAtPhotoPicker?: boolean;
 };
 
 function polaroidStatusFromEntry(branch: string | null | undefined): PolaroidStatus | null {
@@ -287,6 +298,47 @@ function photoErrorMessage(error: SeasonalPolaroidPhotoError, t: (path: string) 
   return t("seasonalPolaroid.flow.photoType");
 }
 
+function composePhotoForGeneration(file: File, zoom: number, positionX: number, positionY: number): Promise<File> {
+  if (zoom === 1 && positionX === 50 && positionY === 50) return Promise.resolve(file);
+  const sourceUrl = URL.createObjectURL(file);
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1200;
+        canvas.height = 900;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("photo_editor_unavailable");
+        context.fillStyle = "#F3EFE6";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        const coverScale = Math.max(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight) * zoom;
+        const drawWidth = image.naturalWidth * coverScale;
+        const drawHeight = image.naturalHeight * coverScale;
+        const left = -(drawWidth - canvas.width) * positionX / 100;
+        const top = -(drawHeight - canvas.height) * positionY / 100;
+        context.drawImage(image, left, top, drawWidth, drawHeight);
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(sourceUrl);
+          if (!blob) {
+            reject(new Error("photo_export_failed"));
+            return;
+          }
+          resolve(new File([blob], "soultrace-adjusted-photo.jpg", { type: "image/jpeg" }));
+        }, "image/jpeg", 0.92);
+      } catch (error) {
+        URL.revokeObjectURL(sourceUrl);
+        reject(error);
+      }
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(sourceUrl);
+      reject(new Error("photo_decode_failed"));
+    };
+    image.src = sourceUrl;
+  });
+}
+
 function formatRetryWait(seconds: number | null, lang: Locale): string | null {
   if (!seconds || !Number.isFinite(seconds) || seconds < 1) return null;
   if (seconds >= 86_400) {
@@ -355,6 +407,7 @@ function ChoiceButton({
 }
 
 export function PolaroidEntry({
+  ownerId,
   generationEnabled = false,
   yearRoundEnabled = false,
   christmasEnabled = false,
@@ -364,6 +417,7 @@ export function PolaroidEntry({
   resumeDraft = false,
   initialMemoryEntryId = null,
   initialMemoryAssetId = null,
+  startAtPhotoPicker = false,
 }: PolaroidEntryProps) {
   const { lang, t: translate } = useLocale();
   // Seasonal generation copy lives under the flow namespace in both locale
@@ -374,6 +428,9 @@ export function PolaroidEntry({
     "seasonalPolaroid.flow.generation.",
   )), [translate]);
   const authSession = useAuthSession();
+  const resultKey = useSearchParams().get("result");
+  const activeResult = useRef<string | null>(null);
+  const [missingResult, setMissingResult] = useState(false);
   const bodyFont = lang === "ko" ? "font-ko break-keep font-normal tracking-normal" : "font-display-en";
   const themeFlags = useMemo(() => ({
     yearRound: yearRoundEnabled,
@@ -403,6 +460,15 @@ export function PolaroidEntry({
   const selectedOccasion = polaroidOccasionItem(answers.occasionId);
   const occasionReady = !answers.occasionId || isPolaroidOccasionAdmitted(answers.occasionId, themeFlags);
   const [primaryPhoto, setPrimaryPhoto] = useState<LocalPhoto | null>(null);
+  const [showPhotoPicker, setShowPhotoPicker] = useState(startAtPhotoPicker);
+  const [showComposeScreen, setShowComposeScreen] = useState(false);
+  const [photoZoom, setPhotoZoom] = useState(1);
+  const [photoPositionX, setPhotoPositionX] = useState(50);
+  const [photoPositionY, setPhotoPositionY] = useState(50);
+  const [pickerPhotos, setPickerPhotos] = useState<PolaroidArchivePhoto[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [pickerLoadError, setPickerLoadError] = useState(false);
+  const [pickerPhotoLoading, setPickerPhotoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -438,10 +504,12 @@ export function PolaroidEntry({
   const primaryInputRef = useRef<HTMLInputElement>(null);
   const initialPetLoadKey = useRef("");
   const photoRef = useRef<LocalPhoto | null>(null);
+  const composedPhotoRef = useRef<File | null>(null);
   const selectedPetIdRef = useRef<string | null>(selectedPet?.petId ?? null);
   const imageUrlRef = useRef<string | null>(null);
   const polaroidRef = useRef<HTMLDivElement>(null);
   const saveLock = useRef(false);
+  const nextComposition = useRef("");
   const emailRequestPending = useRef(false);
 
   const releaseImagePreview = () => {
@@ -453,11 +521,16 @@ export function PolaroidEntry({
   };
 
   const applySavedPet = useCallback((pet: SeasonalPolaroidPetProfile) => {
-    const speciesId = SPECIES_OPTIONS.find((item) => item.id === pet.species)?.id as PolaroidSpecies | undefined;
+    const normalizedSpecies = pet.species?.trim().toLowerCase();
+    const speciesId = SPECIES_OPTIONS.find((item) => item.id === normalizedSpecies)?.id as PolaroidSpecies | undefined;
     const status = polaroidStatusFromLifeStatus(pet.lifeStatus);
     if (selectedPetIdRef.current !== pet.petId) {
       if (photoRef.current) URL.revokeObjectURL(photoRef.current.url);
       setPrimaryPhoto(null);
+      composedPhotoRef.current = null;
+      setPhotoZoom(1);
+      setPhotoPositionX(50);
+      setPhotoPositionY(50);
       photoRef.current = null;
       releaseImagePreview();
       setGenerationSession(null);
@@ -530,7 +603,7 @@ export function PolaroidEntry({
     const url = new URL(window.location.href);
     if (url.searchParams.get("resumeDraft") === "1") return;
     url.searchParams.set("resumeDraft", "1");
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, [hydrated, resumeDraft]);
 
   useEffect(() => {
@@ -551,16 +624,33 @@ export function PolaroidEntry({
   }, [answers, hydrated, initialPetId, selectedPet]);
 
   useEffect(() => {
-    if (!hydrated || !generationEnabled || (initialPetId && !selectedPet)) return;
-    const saved = readSeasonalPolaroidSession();
-    if (!saved || (saved.petId ?? null) !== (selectedPet?.petId ?? null)) return;
+    if (!hydrated || activeResult.current === resultKey) return;
+    if (initialPetId && selectedPet?.petId.toLowerCase() !== initialPetId.toLowerCase()) return;
+    activeResult.current = resultKey;
+    releaseImagePreview();
+    setGenerationResult(null);
+    setGenerationSession(null);
+    setGenerationStatus(null);
+    setGenerationError(null);
+    setImageLoading(false);
+    setPendingAction(null);
+    setSaveError(null);
+    setSavedNotice(false);
+    setMissingResult(false);
+    setView("questionnaire");
+    if (resultKey === null) return;
+    const saved = readSeasonalPolaroidSession(ownerId, resultKey);
+    if (!generationEnabled || !saved || (saved.petId ?? null) !== (selectedPet?.petId ?? null)) {
+      setMissingResult(true);
+      return;
+    }
     setGenerationSession(saved);
     if (saved.pendingAction) setPendingAction(saved.pendingAction);
     const pending = readPendingResultSave();
     if (pending?.kind === "seasonal-polaroid" && pending.jobId === saved.jobId) setPendingAction(pending.action);
     setView("developing");
     setGenerationStatus("queued");
-  }, [generationEnabled, hydrated, initialPetId, selectedPet]);
+  }, [generationEnabled, hydrated, initialPetId, selectedPet, ownerId, resultKey]);
 
   useEffect(() => {
     if (Date.now() >= resendAvailableAt) return;
@@ -621,11 +711,46 @@ export function PolaroidEntry({
     }).finally(() => {
       if (!controller.signal.aborted) setPetProfileLoading(false);
     });
-    return () => controller.abort();
+    return () => { controller.abort(); initialPetLoadKey.current = ""; };
   }, [applySavedPet, authSession.status, initialPetId, resumeDraft]);
 
   useEffect(() => {
-    if (!hydrated || !generationEnabled) return;
+    if (!startAtPhotoPicker || !selectedPet || authSession.status !== "authenticated") return;
+    const controller = new AbortController();
+    setPickerLoading(true);
+    setPickerLoadError(false);
+    void fetch(`/api/my/pets/${encodeURIComponent(selectedPet.petId)}/memories?scope=photo`, {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    }).then(async (response) => {
+      if (!response.ok) throw new Error("archive_unavailable");
+      const body = await response.json() as {
+        timeline?: Array<{
+          entryId: string;
+          kind: string;
+          title: string | null;
+          happenedOn: string | null;
+          assets: Array<{ assetId: string; url: string; thumbUrl?: string; contentType: string }>;
+        }>;
+      };
+      const photos = (body.timeline ?? []).filter((item) => item.kind === "photo").flatMap((item) => item.assets
+        .filter((asset) => asset.contentType.startsWith("image/"))
+        .map((asset) => ({ entryId: item.entryId, assetId: asset.assetId, url: asset.url, thumbUrl: asset.thumbUrl, title: item.title, happenedOn: item.happenedOn })));
+      if (!controller.signal.aborted) setPickerPhotos(photos);
+    }).catch(() => {
+      if (!controller.signal.aborted) setPickerLoadError(true);
+    }).finally(() => {
+      if (!controller.signal.aborted) setPickerLoading(false);
+    });
+    return () => controller.abort();
+  }, [authSession.status, selectedPet, startAtPhotoPicker]);
+
+  useEffect(() => {
+    // A selected registered pet uses the authenticated generation path and
+    // must not issue the separate trial-status request. Wait for an initial
+    // pet lookup before deciding whether this is the general trial flow.
+    if (!hydrated || !generationEnabled || (initialPetId && !selectedPet) || selectedPet) return;
     const controller = new AbortController();
     void readSeasonalPolaroidTrial(controller.signal)
       .then((trial) => {
@@ -637,7 +762,7 @@ export function PolaroidEntry({
         // display read is unavailable.
       });
     return () => controller.abort();
-  }, [generationEnabled, hydrated]);
+  }, [generationEnabled, hydrated, initialPetId, selectedPet]);
 
   useEffect(() => {
     if (view !== "developing" || !generationSession || mockMode) return;
@@ -645,27 +770,32 @@ export function PolaroidEntry({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
 
+    let failures = 0;
     const poll = async () => {
       try {
         const response = await readSeasonalPolaroidStatus(generationSession, controller.signal);
         if (cancelled) return;
+        failures = 0;
         if (response.status === "failed") {
-          clearSeasonalPolaroidSession();
+          clearSeasonalPolaroidSession(generationSession);
           setGenerationSession(null);
           setGenerationStatus(null);
           // The API deliberately returns a generic, non-localized failure
           // body. Keep the user-facing terminal state in the active locale.
           setGenerationError(t("seasonalPolaroid.flow.generation.failed"));
           setView("result");
-          void readSeasonalPolaroidTrial().then((trial) => {
-            setDeveloperTesting(trial.developer === true);
-            if (trial.remaining !== null) setTrialRemaining(trial.remaining);
-          }).catch(() => undefined);
+          if (!selectedPet) {
+            void readSeasonalPolaroidTrial().then((trial) => {
+              setDeveloperTesting(trial.developer === true);
+              if (trial.remaining !== null) setTrialRemaining(trial.remaining);
+            }).catch(() => undefined);
+          }
           return;
         }
         if (response.status === "succeeded") {
           setGenerationStatus(null);
           setGenerationResult(response.result);
+          setSavedNotice(response.result.saved === true);
           setGenerationError(null);
           const accessToken = response.result.image.accessToken;
           if (!accessToken) {
@@ -718,6 +848,11 @@ export function PolaroidEntry({
         timer = setTimeout(poll, response.status === "processing" ? 2500 : 1800);
       } catch (pollError) {
         if (cancelled || (pollError instanceof DOMException && pollError.name === "AbortError")) return;
+        if ((pollError instanceof SeasonalPolaroidRequestError && [400, 401, 403, 404, 410].includes(pollError.status)) || ++failures >= 4) {
+          setGenerationStatus(null);
+          setMissingResult(true);
+          return;
+        }
         setGenerationError(t("seasonalPolaroid.generation.pollingError"));
         timer = setTimeout(poll, 5000);
       }
@@ -729,7 +864,7 @@ export function PolaroidEntry({
       controller.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [generationSession, mockMode, t, view]);
+  }, [generationSession, mockMode, selectedPet, t, view]);
 
   useEffect(() => {
     if (view !== "developing" || mockMode) return;
@@ -848,14 +983,54 @@ export function PolaroidEntry({
     const photo = { id: `primary-${Date.now()}-${Math.random().toString(16).slice(2)}`, file, url: URL.createObjectURL(file) };
     if (primaryPhoto) URL.revokeObjectURL(primaryPhoto.url);
     setPrimaryPhoto(photo);
+    composedPhotoRef.current = null;
+    setPhotoZoom(1);
+    setPhotoPositionX(50);
+    setPhotoPositionY(50);
     setPhotoError(null);
     setError(null);
     setWhisperTrigger({ kind: "photo" });
   };
 
+  const selectArchivePhoto = useCallback(async (photo: PolaroidArchivePhoto) => {
+    if (!selectedPet) return;
+    setPickerPhotoLoading(true);
+    setPhotoError(null);
+    try {
+      const response = await fetch(`/api/my/pets/${encodeURIComponent(selectedPet.petId)}/memories/${encodeURIComponent(photo.entryId)}/assets/${encodeURIComponent(photo.assetId)}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("photo_unavailable");
+      const blob = await response.blob();
+      const contentType = response.headers.get("content-type") ?? blob.type;
+      const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+      const file = new File([blob], `memory-${photo.assetId}.${extension}`, { type: contentType });
+      const validation = validateSeasonalPolaroidPhoto(file);
+      if (validation) {
+        setPhotoError(photoErrorMessage(validation, t));
+        return;
+      }
+      if (primaryPhoto) URL.revokeObjectURL(primaryPhoto.url);
+      const nextPhoto = { id: `memory-${photo.assetId}`, file, url: URL.createObjectURL(file) };
+      setPrimaryPhoto(nextPhoto);
+      photoRef.current = nextPhoto;
+      composedPhotoRef.current = null;
+      setPhotoZoom(1);
+      setPhotoPositionX(50);
+      setPhotoPositionY(50);
+      setWhisperTrigger({ kind: "photo" });
+    } catch {
+      setPhotoError(lang === "en" ? "This saved photo could not be opened. Choose another photo." : "저장된 사진을 열지 못했어요. 다른 사진을 선택해 주세요.");
+    } finally {
+      setPickerPhotoLoading(false);
+    }
+  }, [lang, primaryPhoto, selectedPet, t]);
+
   const removePhoto = () => {
     if (primaryPhoto) URL.revokeObjectURL(primaryPhoto.url);
     setPrimaryPhoto(null);
+    composedPhotoRef.current = null;
     setPhotoError(null);
     setWhisperTrigger({ kind: "default" });
   };
@@ -913,19 +1088,21 @@ export function PolaroidEntry({
     return () => controller.abort();
   }, [authSession.status, initialMemoryAssetId, initialMemoryEntryId, initialPetId, primaryPhoto, selectedPet?.petId]);
 
+  const occasionMissing = isPolaroidOccasionMissing({ ...answers, questionnaireVersion: "occasion-v2" });
   const validateStep = (currentStep: Step): string | null => {
     if (currentStep === 1) {
       if (!answers.petName.trim()) return t("seasonalPolaroid.flow.validation.name");
-      if (answers.petName.trim().length > 12) return t("seasonalPolaroid.flow.validation.nameLength");
-      if (!answers.species) return t("seasonalPolaroid.flow.validation.species");
+      if (answers.petName.trim().length > (isArtStyleFlow && selectedPet ? 40 : 12)) return t("seasonalPolaroid.flow.validation.nameLength");
+      if (!isArtStyleFlow && !answers.species) return t("seasonalPolaroid.flow.validation.species");
       if (!answers.status) return t("seasonalPolaroid.flow.validation.status");
       if (!primaryPhoto) return t("seasonalPolaroid.flow.validation.photo");
     }
     if (currentStep === 2) {
       if (!answers.themeId || !polaroidThemeById(answers.themeId)) return t("seasonalPolaroid.flow.yearRound.themeRequired");
       if (yearRoundEnabled && !isEverydayPolaroidArtStyle(answers.themeId)) return t("seasonalPolaroid.flow.yearRound.themeRequired");
+      if (occasionMissing) return t("seasonalPolaroid.flow.yearRound.occasionRequired");
     }
-    if (currentStep === 3) {
+    if (currentStep === 3 && !isArtStyleFlow) {
       if (!answers.callName) return t("seasonalPolaroid.flow.validation.callName");
       if (answers.callName === "by-name" && !answers.customCallName.trim()) return t("seasonalPolaroid.flow.validation.callNameCustom");
     }
@@ -1034,6 +1211,8 @@ export function PolaroidEntry({
     const validation = validateStep(1) || validateStep(2) || validateStep(3);
     if (validation) {
       setError(validation);
+      // A restored draft can reach the last step without a theme.
+      if (occasionMissing && !validateStep(1)) setStep(2);
       return;
     }
     if (!primaryPhoto) {
@@ -1076,12 +1255,9 @@ export function PolaroidEntry({
       return;
     }
 
-    const sceneAnswers = defaultPolaroidSceneAnswers(
-      answers.themeId || "halloween",
-      answers.occasionId,
-      answers.status,
-      answers,
-    );
+    const sceneAnswers = isArtStyleFlow
+      ? { costume: "", scene: "", vibe: "" }
+      : defaultPolaroidSceneAnswers(answers.themeId || "halloween", answers.occasionId, answers.status, answers);
 
     const questionnaire: SeasonalPolaroidQuestionnaire = {
       themeId: answers.themeId || "halloween",
@@ -1096,10 +1272,10 @@ export function PolaroidEntry({
       personalities: [],
       habit: "",
       customHabit: "",
-      callName: answers.callName,
-      customCallName: answers.customCallName.trim(),
-      occasionQuestion1: answers.occasionQuestion1.trim(),
-      occasionQuestion2: answers.occasionQuestion2.trim(),
+      callName: isArtStyleFlow ? "" : answers.callName,
+      customCallName: isArtStyleFlow ? "" : answers.customCallName.trim(),
+      occasionQuestion1: isArtStyleFlow ? "" : answers.occasionQuestion1.trim(),
+      occasionQuestion2: isArtStyleFlow ? "" : answers.occasionQuestion2.trim(),
       questionnaireVersion: "occasion-v2",
       generationMode: answers.generationMode,
       // A regeneration must be a new idempotent request. The initial
@@ -1107,8 +1283,9 @@ export function PolaroidEntry({
       // same job, while each explicit regeneration gets a fresh job/result.
       generationNonce: allowFromResult
         ? (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${answers.petName}`)
-        : "",
+        : nextComposition.current,
     };
+    setSavedNotice(false);
     setError(null);
     setNotice(null);
     setGenerationError(null);
@@ -1118,9 +1295,11 @@ export function PolaroidEntry({
     setView("developing");
     try {
       const response = await admitSeasonalPolaroid(
-        buildSeasonalPolaroidFormData(questionnaire, primaryPhoto.file, selectedPet?.petId),
+        buildSeasonalPolaroidFormData(questionnaire, composedPhotoRef.current ?? primaryPhoto.file, selectedPet?.petId),
       );
       const session: SeasonalPolaroidGenerationSession = {
+        ownerId,
+        resultKey: newResultKey(),
         jobId: response.jobId,
         capability: response.capability,
         locale: lang,
@@ -1128,12 +1307,15 @@ export function PolaroidEntry({
         petId: response.petId ?? selectedPet?.petId ?? null,
       };
       saveSeasonalPolaroidSession(session);
+      activeResult.current = session.resultKey;
+      changeResultUrl(session.resultKey, session.petId);
       setGenerationSession(session);
       setGenerationStatus(response.status === "queued" || response.status === "processing" ? response.status : "processing");
       if (typeof response.trialRemaining === "number" && Number.isInteger(response.trialRemaining) && response.trialRemaining >= 0) {
         setTrialRemaining(response.trialRemaining);
       }
     } catch (requestError) {
+      if (allowFromResult) leaveResult();
       setGenerationStatus(null);
       setView("questionnaire");
       const sessionExpired = requestError instanceof SeasonalPolaroidRequestError && requestError.status === 401;
@@ -1150,11 +1332,13 @@ export function PolaroidEntry({
         setEmailError(null);
         setEmailModalOpen(true);
       }
-      void readSeasonalPolaroidTrial().then((trial) => {
-        setDeveloperTesting(trial.developer === true);
-        if (trial.remaining !== null) setTrialRemaining(trial.remaining);
-      }).catch(() => undefined);
-      if (requestError instanceof SeasonalPolaroidRequestError && requestError.code === "guest_trial_exhausted") {
+      if (!selectedPet) {
+        void readSeasonalPolaroidTrial().then((trial) => {
+          setDeveloperTesting(trial.developer === true);
+          if (trial.remaining !== null) setTrialRemaining(trial.remaining);
+        }).catch(() => undefined);
+      }
+      if (!selectedPet && requestError instanceof SeasonalPolaroidRequestError && requestError.code === "guest_trial_exhausted") {
         setTrialRemaining(0);
       }
     }
@@ -1166,7 +1350,7 @@ export function PolaroidEntry({
       setNotice(t("seasonalPolaroid.flow.developmentNotice"));
       return;
     }
-    clearSeasonalPolaroidSession();
+    if (!primaryPhoto) { startOver(); return; }
     setGenerationSession(null);
     setGenerationResult(null);
     setGenerationError(null);
@@ -1228,8 +1412,15 @@ export function PolaroidEntry({
     setView("developing");
   };
 
+  function leaveResult() {
+    activeResult.current = null;
+    if (resultKey !== null) changeResultUrl(null);
+    setMissingResult(false);
+    setPendingAction(null);
+  }
+
   const startOver = () => {
-    clearSeasonalPolaroidSession();
+    leaveResult();
     const pending = readPendingResultSave();
     if (pending?.kind === "seasonal-polaroid") clearPendingResultSave();
     setGenerationSession(null);
@@ -1330,7 +1521,7 @@ export function PolaroidEntry({
       setSaveError(t("seasonalPolaroid.generation.saveError"));
       return;
     }
-    if (action === "download" && savedNotice) {
+    if (action === "download" && (savedNotice || generationResult.generation.presentation === "composition-v1")) {
       void downloadSeasonalPolaroid();
       return;
     }
@@ -1384,6 +1575,22 @@ export function PolaroidEntry({
     if (step > 1) setStep((current) => (current - 1) as Step);
   };
 
+  const generateFromCompose = async () => {
+    if (!primaryPhoto) return;
+    try {
+      const adjusted = await composePhotoForGeneration(primaryPhoto.file, photoZoom, photoPositionX, photoPositionY);
+      const validation = validateSeasonalPolaroidPhoto(adjusted);
+      if (validation) {
+        setError(photoErrorMessage(validation, t));
+        return;
+      }
+      composedPhotoRef.current = adjusted === primaryPhoto.file ? null : adjusted;
+      startGeneration();
+    } catch {
+      setError(lang === "en" ? "The photo framing could not be applied. Please try again." : "사진 구도를 적용하지 못했어요. 다시 시도해 주세요.");
+    }
+  };
+
   const currentTitle = status === "passed"
     ? t(`seasonalPolaroid.flow.yearRound.screen${step}TitlePassed`)
     : t(`seasonalPolaroid.flow.yearRound.screen${step}Title`);
@@ -1391,16 +1598,101 @@ export function PolaroidEntry({
     ? t(`seasonalPolaroid.flow.yearRound.screen${step}IntroPassed`)
     : t(`seasonalPolaroid.flow.yearRound.screen${step}Intro`);
 
+  const unavailable = missingResult || petProfileError || authSession.status === "anonymous";
+  const switchingResults = generationSession && generationSession.resultKey !== resultKey;
+  if (resultKey !== null && (unavailable || view === "questionnaire" || switchingResults)) {
+    return <ResultRecovery lang={lang} failed={unavailable} />;
+  }
+
+  if (showPhotoPicker && view === "questionnaire" && initialPetId) {
+    const pickerPet = selectedPet ?? savedPets.find((pet) => pet.petId === initialPetId);
+    return <PolaroidPhotoPicker
+      petId={initialPetId}
+      petName={pickerPet?.petName ?? (lang === "en" ? "Your pet" : "반려동물")}
+      lifeStatus={pickerPet?.lifeStatus === "memorial" ? "memorial" : pickerPet?.lifeStatus === "living" ? "living" : "unspecified"}
+      photos={pickerPhotos}
+      loading={pickerLoading}
+      loadError={pickerLoadError}
+      petLoading={petProfileLoading}
+      petError={petProfileError}
+      photoLoading={pickerPhotoLoading}
+      selectedPhotoId={primaryPhoto?.id ?? null}
+      selectedPhotoUrl={primaryPhoto?.url ?? null}
+      photoError={photoError}
+      backHref={backHref}
+      confirmLeave={confirmLeave}
+      onSelectPhoto={(photo) => void selectArchivePhoto(photo)}
+      onSelectDevice={setPhoto}
+      onContinue={() => {
+        setError(null);
+        setAnswers((current) => ({
+          ...current,
+          themeId: isEverydayPolaroidArtStyle(current.themeId)
+            ? current.themeId
+            : artThemes[0]?.id ?? "gouache-story",
+          species: current.species || (selectedPetSpecies?.id as PolaroidSpecies | undefined) || "",
+          petName: selectedPet?.petName ?? current.petName,
+          callName: "",
+          customCallName: "",
+          costume: "",
+          scene: "",
+          vibe: "",
+          personalities: [],
+          habit: "",
+          customHabit: "",
+          occasionQuestion1: "",
+          occasionQuestion2: "",
+          occasionId: COMPOSE_TRIAL_THEME_IDS.includes(current.occasionId as (typeof COMPOSE_TRIAL_THEME_IDS)[number])
+            ? current.occasionId
+            : COMPOSE_TRIAL_THEME_IDS[0],
+          generationMode: undefined,
+        }));
+        setStep(1);
+        setShowPhotoPicker(false);
+        setShowComposeScreen(true);
+      }}
+    />;
+  }
+
+  if (showComposeScreen && view === "questionnaire" && selectedPet && primaryPhoto) {
+    const composeBackgrounds = COMPOSE_TRIAL_THEME_IDS
+      .map((id) => polaroidOccasionItem(id))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item?.implemented));
+    const composeStyles = artThemes.length
+      ? artThemes
+      : [polaroidThemeCatalogEntry(answers.themeId)].filter((entry): entry is PolaroidThemeCatalogEntry => Boolean(entry));
+    const selectedOccasionId = answers.occasionId;
+    return <PolaroidComposeScreen
+      petId={selectedPet.petId}
+      petName={selectedPet.petName}
+      lifeStatus={selectedPet.lifeStatus === "living" || selectedPet.lifeStatus === "memorial" ? selectedPet.lifeStatus : "unspecified"}
+      photoUrl={primaryPhoto.url}
+      zoom={photoZoom}
+      positionX={photoPositionX}
+      positionY={photoPositionY}
+      themeId={answers.themeId}
+      occasionId={selectedOccasionId}
+      backgrounds={composeBackgrounds}
+      artStyles={composeStyles}
+      error={error}
+      notice={notice}
+      onBack={() => { setError(null); setNotice(null); setShowComposeScreen(false); setShowPhotoPicker(true); }}
+      onZoomChange={setPhotoZoom}
+      onPositionChange={(axis, value) => axis === "x" ? setPhotoPositionX(value) : setPhotoPositionY(value)}
+      onThemeChange={updateTheme}
+      onOccasionChange={(value) => updateAnswers({ occasionId: value, generationMode: undefined, costume: "", scene: "", vibe: "" })}
+      onGenerate={() => void generateFromCompose()}
+    />;
+  }
+
   if (view !== "questionnaire") {
     return (
       <>
         <PolaroidGenerationExperience
           lang={lang}
           t={t}
-          petName={answers.petName}
+          petName={generationResult?.pet?.name || selectedPet?.petName || answers.petName}
           petId={generationSession?.petId ?? null}
-          homeHref={tabs.hrefs.home}
-          confirmLeave={confirmLeave}
           // The saved result decides the frame. The draft only covers a
           // Polaroid still being made, and is empty on a resumed session.
           themeId={resolvePolaroidFrameThemeId(generationResult?.themeId, answers.themeId) ?? ""}
@@ -1433,14 +1725,21 @@ export function PolaroidEntry({
                 await navigator.share({ files: [file], title: answers.petName });
                 return;
               }
-              setSaveError(t("seasonalPolaroid.flow.yearRound.shareError"));
-            } catch {
+              await downloadSeasonalPolaroid();
+            } catch (error) {
+              if (error instanceof DOMException && error.name === "AbortError") return;
               setSaveError(t("seasonalPolaroid.flow.yearRound.shareError"));
             }
           }}
-          onRegenerate={regenerate}
+          onRegenerate={() => {
+            if (generationResult?.generation.presentation !== "composition-v1") return regenerate();
+            // Return to editing. Only the next explicit Generate submits a new job.
+            nextComposition.current = newResultKey();
+            startOver();
+          }}
           onStartOver={startOver}
           onRetry={() => {
+            leaveResult();
             setGenerationError(null);
             setGenerationSession(null);
             setView("questionnaire");
@@ -1895,7 +2194,8 @@ function PhotoSlotView({
   );
 }
 
-function PolaroidGenerationExperience({
+export function PolaroidGenerationExperience({
+  archive,
   lang,
   t,
   petName,
@@ -1922,9 +2222,8 @@ function PolaroidGenerationExperience({
   onRegenerate,
   onStartOver,
   onRetry,
-  homeHref,
-  confirmLeave,
 }: {
+  archive?: { href: string; print: React.ReactNode };
   lang: Locale;
   t: (path: string) => string;
   petName: string;
@@ -1932,7 +2231,11 @@ function PolaroidGenerationExperience({
   themeId: string;
   status: PolaroidStatus | "";
   generationStatus: "queued" | "processing" | null;
-  generationResult: (SeasonalPolaroidResult | SeasonalPolaroidPreviewResult) | null;
+  generationResult: {
+    themeId: string;
+    memo?: SeasonalPolaroidResult["memo"];
+    generation: Pick<SeasonalPolaroidResult["generation"], "occasionId" | "generatedAt" | "presentation">;
+  } | null;
   generationError: string | null;
   imageUrl: string | null;
   imageLoading: boolean;
@@ -1951,8 +2254,6 @@ function PolaroidGenerationExperience({
   onRegenerate: () => void;
   onStartOver: () => void;
   onRetry: () => void;
-  homeHref: string;
-  confirmLeave: () => boolean;
 }) {
   const withBack = useWithBack();
   const passed = status === "passed";
@@ -1969,30 +2270,59 @@ function PolaroidGenerationExperience({
         t("seasonalPolaroid.generation.messages.livingThree"),
       ];
   const loadingMessage = loadingMessages[loadingMessageIndex % loadingMessages.length].replaceAll("%NAME%", petName || t("seasonalPolaroid.generation.mockOwner"));
-  const memoLines = generationResult?.memo.lines ?? [];
+  const composition = Boolean(archive) || (generationResult
+    ? generationResult.generation.presentation === "composition-v1"
+    : isEverydayPolaroidArtStyle(themeId) || Boolean(petId));
+  const memoLines = generationResult?.memo?.lines ?? [];
   const hasTerminalError = Boolean(generationError && !generationStatus);
+  const occasionId = generationResult?.generation.occasionId ?? "";
+  const occasion = occasionId ? polaroidOccasionItem(occasionId) : undefined;
+  const themeSummary = generationResult
+    ? [
+        polaroidThemeTitle(generationResult.themeId, lang),
+        occasion ? (lang === "ko" ? occasion.titleKo : occasion.titleEn) : occasionId,
+      ].filter(Boolean).join(" · ")
+    : "";
+  const createdAt = generationResult?.generation.generatedAt ?? null;
+  const memorial = passed;
+  const accentText = memorial ? "text-[#82738E]" : "text-[#526447]";
+  const accentButton = memorial ? "bg-[#82738E] hover:bg-[#70617A]" : "bg-[#526447] hover:bg-[#43543A]";
+  const savedSurface = memorial ? "bg-[#EBE4EF] text-[#53465D]" : "bg-[#E8EDDF] text-[#526447]";
+  const warmSurface = "bg-[#F8F5EE] text-[#2F352D]";
 
   return (
-    <main className="relative flex min-h-[100svh] flex-col overflow-x-hidden bg-[#e7f0f4] text-[#1e4d3a]">
-      <header className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3 px-5 py-4 sm:px-7 md:px-10 md:py-5">
-        <button type="button" onClick={onStartOver} className={`inline-flex min-h-11 w-fit items-center rounded-md text-sm text-[#3e6554] transition hover:text-[#3e6274] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#55603a] sm:text-base ${bodyFont}`}>
-          {t("seasonalPolaroid.flow.back")}
+    <main className={`relative flex min-h-[100svh] flex-col overflow-x-hidden ${warmSurface}`}>
+      <PetThemeController petId={petId} lifeStatus={memorial ? "memorial" : "living"} />
+      <header className="sticky top-0 z-20 grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-[#E5DFD3] bg-[#F8F5EE]/95 px-5 py-3 backdrop-blur sm:px-7">
+        <button type="button" onClick={onStartOver} className={`inline-flex min-h-10 w-fit items-center rounded-md text-sm ${accentText} transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-4 ${bodyFont}`}>
+          <LuChevronLeft aria-hidden="true" className="size-6" /><span className="sr-only">{t("seasonalPolaroid.flow.back")}</span>
         </button>
-        <Link href={homeHref} onClick={(event) => { if (!confirmLeave()) event.preventDefault(); }} className="flex flex-col items-center text-[#1e4d3a]">
-          <BrandMark className="h-8 w-8" />
-          <p className="font-display-en text-center text-sm tracking-[0.06em]">SoulTrace</p>
-        </Link>
-        <div className="justify-self-end"><LanguageToggle tone="paper" /></div>
+        <div className="min-w-0 text-center">
+          {savedNotice ? <span role="status" className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${savedSurface}`}><LuCheck aria-hidden="true" className="size-3.5 shrink-0" /><span className="truncate">{t("seasonalPolaroid.generation.saved")}</span></span> : <span className="font-display-en text-[10px] uppercase tracking-[0.28em] text-[#77786F]">SoulTrace</span>}
+        </div>
+        <div className="justify-self-end"><LanguageToggle tone="paper" compact /></div>
       </header>
 
-      <section className="mx-auto flex w-full max-w-[960px] flex-col items-center px-5 pb-16 pt-7 sm:px-8 sm:pt-12" aria-busy={Boolean(generationStatus || imageLoading)}>
-        <p className="font-display-en text-[10px] uppercase tracking-[0.32em] text-[#8fb4c8] sm:text-xs">{t("seasonalPolaroid.generation.eyebrow")}</p>
-        <h1 className={`mt-5 text-center text-2xl font-light text-[#1e4d3a] sm:text-4xl ${bodyFont} ${generationResult && !generationStatus ? "" : "animate-fade-breathe"}`}>
-          {generationResult && !generationStatus ? t("seasonalPolaroid.generation.readyTitle") : t("seasonalPolaroid.generation.developingTitle")}
+      <section className="mx-auto flex w-full max-w-md flex-1 flex-col items-center px-5 pb-28 pt-5" aria-busy={Boolean(generationStatus || imageLoading)}>
+        {!composition && <p className={`font-display-en text-[10px] uppercase tracking-[0.28em] ${accentText}`}>{t("seasonalPolaroid.generation.eyebrow")}</p>}
+        <h1 className={`mt-2 text-center text-xl font-semibold text-[#2F352D] ${bodyFont} ${generationResult && !generationStatus ? "" : "animate-fade-breathe"}`}>
+          {generationResult && !generationStatus
+            ? composition
+              ? (lang === "ko" ? petName + "의 폴라로이드가 완성됐어요" : petName + "’s Polaroid is ready")
+              : t("seasonalPolaroid.generation.readyTitle")
+            : t("seasonalPolaroid.generation.developingTitle")}
         </h1>
-        {petName ? <p className={`mt-3 text-center text-sm text-[#B6AA99] ${bodyFont}`}>{petName}</p> : null}
 
-        <div className="mt-8 w-full max-w-[430px]">
+        {composition ? (
+          <div className="my-auto w-full py-7">
+            {archive ? archive.print : generationResult && imageUrl && !imageLoading ? (
+              <CompositionPrint polaroidRef={polaroidRef} imageUrl={imageUrl} petName={petName}
+                occasionId={generationResult.generation.occasionId} createdAt={generationResult.generation.generatedAt} lang={lang} />
+            ) : <div aria-hidden="true" className="mx-auto max-w-[368px] rotate-1 border border-[#E5DFD3] bg-white p-4 pb-16 shadow-md">
+              <div className={"aspect-[3/2] motion-safe:animate-pulse " + savedSurface} />
+            </div>}
+          </div>
+        ) : <div className="mt-4 w-full max-w-[340px]">
           <PolaroidResultFrame
             polaroidRef={polaroidRef}
             lang={lang}
@@ -2003,9 +2333,15 @@ function PolaroidGenerationExperience({
             showMemo={Boolean(generationResult && !imageLoading)}
             placeholder={!generationResult || imageLoading || !imageUrl}
             mockMode={mockMode}
-            createdAt={generationResult?.generation?.generatedAt ?? null}
+            createdAt={createdAt}
           />
-        </div>
+        </div>}
+
+        {!composition && generationResult && !generationStatus ? <div className="mt-3 text-center">
+          <p className={`text-base font-semibold ${bodyFont}`}>{petName}</p>
+          {themeSummary ? <p className={`mt-0.5 text-xs ${accentText} ${bodyFont}`}>{themeSummary}</p> : null}
+          {createdAt ? <p className="mt-0.5 font-display-en text-[10px] tracking-[0.12em] text-[#77786F]">{formatKeepsakeDate(createdAt, lang)}</p> : null}
+        </div> : null}
 
         {generationStatus ? (
           <div className="mt-7 w-full max-w-[430px] text-center" role="status" aria-live="polite">
@@ -2018,78 +2354,67 @@ function PolaroidGenerationExperience({
         ) : null}
 
         {generationError ? (
-          <div className={`mt-7 w-full max-w-[520px] rounded-2xl border border-[#8fb4c8]/30 bg-[#8fb4c8]/[0.06] px-5 py-4 text-center ${bodyFont}`} role="alert">
-            <p className="text-sm leading-6 text-[#F3EAD8]">{generationError}</p>
-            {hasTerminalError ? <button type="button" onClick={onRetry} className="mt-4 min-h-11 rounded-xl border border-[#8fb4c8]/50 px-5 py-2 text-sm text-[#F0CF71] transition hover:bg-[#8fb4c8]/10 focus-visible:outline-2 focus-visible:outline-[#8fb4c8]">{t("seasonalPolaroid.generation.retry")}</button> : null}
+          <div className={`mt-5 w-full max-w-[520px] rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-center ${bodyFont}`} role="alert">
+            <p className="text-sm leading-6 text-red-800">{generationError}</p>
+            {hasTerminalError ? <button type="button" onClick={onRetry} className="mt-4 min-h-11 rounded-xl border border-red-300 px-5 py-2 text-sm text-red-800 transition hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-red-600">{t("seasonalPolaroid.generation.retry")}</button> : null}
           </div>
         ) : null}
 
         {generationResult && !generationStatus && !imageLoading && !generationError ? (
-          <div className="mt-8 w-full max-w-[430px]">
+          <div className="mt-5 w-full max-w-[430px]">
             {saveError ? <p role="alert" className={`mb-4 rounded-xl border border-[#d8b4a0] bg-[#fff1ea] px-4 py-3 text-center text-sm leading-6 text-[#7a3e2b] ${bodyFont}`}>{saveError}</p> : null}
-            {savedNotice ? <p role="status" className={`mb-4 text-center text-sm text-[#3e6274] ${bodyFont}`}>{t("seasonalPolaroid.generation.saved")}</p> : null}
 
-            <div className="grid gap-2.5">
+            <div className={`grid gap-2 ${composition ? "grid-cols-3" : "grid-cols-2"}`}>
               <button
                 type="button"
                 disabled={mockMode || isSaving || isDownloading || authStatus === "loading"}
                 onClick={onDownload}
-                className={`min-h-12 w-full rounded-full bg-[#55603a] px-5 py-3 text-sm font-medium text-[#f6ebe3] transition hover:bg-[#46502f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#55603a] disabled:cursor-not-allowed disabled:opacity-55 ${bodyFont}`}
+                className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[#E5DFD3] bg-white px-1 py-2 text-xs font-medium text-[#2F352D] transition hover:bg-[#F3EFE6] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-55 ${bodyFont}`}
               >
-                {isDownloading ? t("seasonalPolaroid.generation.downloading") : t("seasonalPolaroid.generation.download")}
+                <LuDownload aria-hidden="true" className="size-4" />
+                {isDownloading ? t("seasonalPolaroid.generation.downloading") : composition ? (lang === "ko" ? "다운로드" : "Download") : t("seasonalPolaroid.generation.download")}
               </button>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={mockMode || isSaving || isDownloading || authStatus === "loading"}
-                  onClick={onSave}
-                  className={`min-h-12 rounded-full border border-[#d9c2b0] bg-[#f8f1ea] px-3 py-3 text-sm text-[#1e4d3a] transition hover:bg-[#e4eef3] disabled:cursor-not-allowed disabled:opacity-55 ${bodyFont}`}
-                >
-                  {isSaving ? t("seasonalPolaroid.generation.saving") : t("seasonalPolaroid.generation.save")}
-                </button>
-                <button
-                  type="button"
-                  disabled={mockMode || isSaving || isDownloading}
-                  onClick={onShare}
-                  className={`min-h-12 rounded-full border border-[#d9c2b0] bg-[#f8f1ea] px-3 py-3 text-sm text-[#1e4d3a] transition hover:bg-[#e4eef3] disabled:cursor-not-allowed disabled:opacity-55 ${bodyFont}`}
-                >
-                  {t("seasonalPolaroid.flow.yearRound.share")}
-                </button>
-              </div>
+              {!composition && <button
+                type="button"
+                disabled={mockMode || isSaving || isDownloading || authStatus === "loading"}
+                onClick={onSave}
+                className={`min-h-11 rounded-xl border border-[#E5DFD3] bg-white px-3 py-2 text-xs font-medium text-[#2F352D] transition hover:bg-[#F3EFE6] disabled:cursor-not-allowed disabled:opacity-55 ${bodyFont}`}
+              >
+                {isSaving ? t("seasonalPolaroid.generation.saving") : t("seasonalPolaroid.generation.save")}
+              </button>}
               <button
+                type="button"
+                disabled={mockMode || isSaving || isDownloading}
+                onClick={onShare}
+                className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[#E5DFD3] bg-white px-1 py-2 text-xs font-medium text-[#2F352D] transition hover:bg-[#F3EFE6] disabled:cursor-not-allowed disabled:opacity-55 ${bodyFont}`}
+              >
+                <LuShare2 aria-hidden="true" className="size-4" />
+                {t("seasonalPolaroid.flow.yearRound.share")}
+              </button>
+              <Link
+                href={archive?.href ?? withBack(petId ? `/my-polaroids?petId=${encodeURIComponent(petId)}` : "/my-polaroids")}
+                className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[#E5DFD3] bg-white px-1 py-2 text-xs font-medium text-[#2F352D] transition hover:bg-[#F3EFE6] focus-visible:outline-2 focus-visible:outline-offset-2 ${bodyFont}`}
+              >
+                <LuArchive aria-hidden="true" className="size-4" />
+                {t("seasonalPolaroid.generation.viewArchive")}
+              </Link>
+            </div>
+            <button
                 type="button"
                 disabled={!generationEnabled || mockMode || isSaving || isDownloading || authStatus === "loading"}
                 onClick={onRegenerate}
-                className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-[#d9c2b0] bg-[#f8f1ea] px-5 py-3 text-sm text-[#1e4d3a] transition hover:bg-[#e4eef3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#55603a] disabled:cursor-not-allowed disabled:opacity-55 ${bodyFont}`}
+                className={`mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold text-white transition focus-visible:outline-2 focus-visible:outline-offset-2 ${memorial ? "focus-visible:outline-[#82738E]" : "focus-visible:outline-[#526447]"} disabled:cursor-not-allowed disabled:opacity-55 ${accentButton} ${bodyFont}`}
               >
-                <LuRefreshCw aria-hidden="true" className="size-4" />
-                {t("seasonalPolaroid.generation.regenerate")}
+                <LuPlus aria-hidden="true" className="size-4" />
+                {t("seasonalPolaroid.generation.createAnother")}
               </button>
-            </div>
 
-            <div className="mt-7 space-y-3 text-center">
-              <Link
-                href={withBack(petId ? `/my-polaroids?petId=${encodeURIComponent(petId)}` : "/my-polaroids")}
-                className={`inline-flex min-h-10 items-center justify-center text-sm font-medium text-[#3e6274] underline underline-offset-4 transition hover:text-[#3e6274] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#55603a] ${bodyFont}`}
-              >
-                {t("seasonalPolaroid.generation.viewMyPolaroids")}
-              </Link>
-              <div className="space-y-1.5">
-                <Link href="/premium" className={`block text-sm text-[#3e6274] underline underline-offset-4 ${bodyFont}`}>
-                  {lang === "ko" ? "다른 스타일로 더 만들기" : "Make another style"}
-                </Link>
-                <p className={`mx-auto max-w-[22rem] text-xs leading-5 text-[#8a7866] ${bodyFont}`}>
-                  {lang === "ko" ? "이 결과는 결제 없이 저장할 수 있어요. 추가 제작은 판매 준비 중이에요." : "This result can be saved without paying. Extra styles are not for sale yet."}
-                </p>
-              </div>
-            </div>
           </div>
         ) : null}
 
         {mockMode ? <p className={`mt-5 rounded-full border border-[#d9c2b0] bg-[#f6ebe3] px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-[#3e6274] ${bodyFont}`}>{t("seasonalPolaroid.generation.mockBadge")}</p> : null}
-        <button type="button" onClick={onStartOver} className={`mt-7 min-h-11 text-sm text-[#8a7866] underline underline-offset-4 transition hover:text-[#3e6274] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#55603a] ${bodyFont}`}>{t("seasonalPolaroid.generation.startOver")}</button>
       </section>
-      <StoryTabbar current="create" {...storyTabProps(petFirstCopy(lang), petId, true, lifeStatusFromPolaroidStatus(status))} />
+      <StoryTabbar className={archive ? "!fixed inset-x-0 !border-[#E5DFD3] !bg-white" : ""} current={archive && memorial ? "journey" : memorial || archive ? "memories" : "create"} {...storyTabProps(petFirstCopy(lang), petId, true, lifeStatusFromPolaroidStatus(status))} />
     </main>
   );
 }

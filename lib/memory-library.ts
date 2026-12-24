@@ -1,4 +1,5 @@
 import {
+  isUuid,
   letterPathForLifeStatus,
   type LifeStatus,
   seoulToday,
@@ -85,6 +86,7 @@ export type SavedPolaroidMemory = {
   petName: string;
   createdAt: string;
   imageUrl: string;
+  source?: "seasonal" | "free-trial";
 };
 
 /** Saved gallery polaroids become month-folder memories, dated in Seoul. */
@@ -94,9 +96,10 @@ export function polaroidLibraryItems(polaroids: readonly SavedPolaroidMemory[]):
     const imageUrl = polaroid.imageUrl.trim();
     const resultId = polaroid.resultId.trim();
     const created = new Date(createdAt);
+    const entryId = polaroid.source === "free-trial" ? `polaroid:free-trial:${resultId}` : `polaroid:${resultId}`;
     if (!resultId || !imageUrl || !createdAt || Number.isNaN(created.getTime())) return [];
     return [{
-      entryId: `polaroid:${resultId}`,
+      entryId,
       kind: "photo" as const,
       title: polaroid.petName.trim() || null,
       story: null,
@@ -107,7 +110,7 @@ export function polaroidLibraryItems(polaroids: readonly SavedPolaroidMemory[]):
       origin: "polaroid" as const,
       deletable: false,
       assets: [{
-        assetId: `polaroid:${resultId}`,
+        assetId: entryId,
         url: imageUrl,
         contentType: "image/png",
         order: 0,
@@ -137,6 +140,48 @@ export type YearFolder<T extends PetTimelineDate = MemoryLibraryItem> = {
 };
 
 export const MOOD_JOURNAL_TITLE = "마음 기록";
+
+export const MOOD_JOURNAL_MOODS = ["longing", "gratitude", "calm", "warmth"] as const;
+export type MoodJournalMood = (typeof MOOD_JOURNAL_MOODS)[number];
+export const MOOD_JOURNAL_MAX_ATTACHMENTS = 4;
+export const MOOD_JOURNAL_MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+export const MOOD_JOURNAL_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+export type MoodJournalMemorySource = "pet_first" | "legacy_photo" | "legacy_video" | "legacy_text";
+
+export function parseMoodJournalInput(
+  body: unknown,
+): { ok: true; value: { story: string; mood: MoodJournalMood | null; journalDate: string | null; memoryEntryIds: string[]; memoryEntries: Array<{ entryId: string; source: MoodJournalMemorySource }> } } | { ok: false; error: "invalid_memory" } {
+  const parsedBody = parseMoodJournalBody(body);
+  if (!parsedBody.ok || !body || typeof body !== "object") return { ok: false, error: "invalid_memory" };
+  const record = body as Record<string, unknown>;
+  const mood = record.mood == null || record.mood === "" ? null : record.mood;
+  if (mood !== null && (typeof mood !== "string" || !MOOD_JOURNAL_MOODS.includes(mood as MoodJournalMood))) {
+    return { ok: false, error: "invalid_memory" };
+  }
+  const rawDate = record.journalDate ?? record.journal_date ?? null;
+  const journalDate = rawDate === null || rawDate === "" ? null : parseOptionalDate(rawDate);
+  if (journalDate === undefined) return { ok: false, error: "invalid_memory" };
+  const rawEntries = record.memoryEntries ?? record.memoryEntryIds ?? [];
+  if (!Array.isArray(rawEntries) || rawEntries.length > MOOD_JOURNAL_MAX_ATTACHMENTS) return { ok: false, error: "invalid_memory" };
+  const memoryEntries: Array<{ entryId: string; source: MoodJournalMemorySource }> = [];
+  for (const rawEntry of rawEntries) {
+    const entryId = typeof rawEntry === "string" ? rawEntry : (rawEntry && typeof rawEntry === "object" ? (rawEntry as Record<string, unknown>).entryId : null);
+    const rawSource = typeof rawEntry === "string" ? "pet_first" : (rawEntry && typeof rawEntry === "object" ? (rawEntry as Record<string, unknown>).source : null);
+    if (typeof entryId !== "string" || !isUuid(entryId) || !["pet_first", "legacy_photo", "legacy_video", "legacy_text"].includes(String(rawSource))) {
+      return { ok: false, error: "invalid_memory" };
+    }
+    memoryEntries.push({ entryId, source: rawSource as MoodJournalMemorySource });
+  }
+  const memoryEntryIds = memoryEntries.map((entry) => entry.entryId);
+  if (new Set(memoryEntryIds).size !== memoryEntryIds.length) return { ok: false, error: "invalid_memory" };
+  return { ok: true, value: { story: parsedBody.value.story, mood: mood as MoodJournalMood | null, journalDate, memoryEntryIds, memoryEntries } };
+}
+
+export function validateMoodJournalPhotos(files: readonly { type: string; size: number }[]): boolean {
+  return files.length <= MOOD_JOURNAL_MAX_ATTACHMENTS
+    && files.every((file) => MOOD_JOURNAL_PHOTO_TYPES.includes(file.type as (typeof MOOD_JOURNAL_PHOTO_TYPES)[number])
+      && Number.isSafeInteger(file.size) && file.size > 0 && file.size <= MOOD_JOURNAL_MAX_PHOTO_BYTES);
+}
 export const BEAM_PLACES = ["home", "park", "travel", "other"] as const;
 export type BeamPlace = (typeof BEAM_PLACES)[number];
 
@@ -184,9 +229,25 @@ export function memoriesTimelineHref(petId?: string | null, branch?: "living" | 
   return `/memories?${query.toString()}`;
 }
 
+/** Memorial Home, Memories and the shared tab bar open Screen 27_m through this route. */
+export function memorialJourneyHref(petId?: string | null): string {
+  return memoriesTimelineHref(petId, "memorial");
+}
+
 /** "Keep today's memory": the dedicated recording screen for one pet (owner only). */
 export function memoryRecordHref(petId: string): string {
   return `/my/pets/${encodeURIComponent(petId)}/memories/record`;
+}
+
+/** A single saved memory in its pet's archive, with the current screen as its return path. */
+export function artworkHref(petId: string, detail?: string): string {
+  const archive = memoriesCategoryHref(petId, "polaroid");
+  return detail ? archive + "&artwork=" + encodeURIComponent(detail) : archive;
+}
+
+export function memoryDetailHref(petId: string, entryId: string): string {
+  if (entryId.startsWith("polaroid:")) return artworkHref(petId, entryId.slice("polaroid:".length));
+  return `/my/pets/${encodeURIComponent(petId)}/memories/${encodeURIComponent(entryId)}`;
 }
 
 /**

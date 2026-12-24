@@ -46,7 +46,7 @@ test("memo generation uses structured JSON and validates the requested locale", 
   assert.match(generator, /required: \["locale", "lines"\]/);
   assert.match(generator, /validateSeasonalPolaroidMemo\(parsed, answers\)/);
   assert.match(generator, /buildSeasonalPolaroidMemoMessages\(/);
-  assert.match(generator, /model: "gpt-4o-mini"/);
+  assert.match(generator, /model: "gpt-6-luna"/);
   assert.match(generator, /path: "ai"/);
   assert.match(generator, /recoveredAfter/);
   assert.match(generator, /stage: executionStage/);
@@ -114,7 +114,7 @@ test("Korean Latin-script pet names are repaired in the greeting and revalidated
 
   assert.equal(requests.length, 1);
   assert.equal(result.fallback, false);
-  assert.equal(result.modelUsed, "gpt-4o-mini");
+  assert.equal(result.modelUsed, "gpt-6-luna");
   assert.equal(result.attempts, 1);
   assert.equal(result.firstAttemptValid, false, "repaired output is distinguished from an untouched valid answer");
   assert.deepEqual(result.failureCodes, []);
@@ -157,7 +157,7 @@ test("image-first caption request attaches the generated photo and the brief in 
     max_completion_tokens: number;
     messages: Array<{ role: string; content: unknown }>;
   };
-  assert.equal(request.model, "gpt-4o-mini");
+  assert.equal(request.model, "gpt-6-luna");
   assert.equal(request.max_completion_tokens, 220);
   assert.equal(request.messages[0]!.role, "system");
   const user = request.messages[1]!.content as Array<Record<string, unknown>>;
@@ -296,7 +296,7 @@ test("valid English structured memo reaches the AI path without fallback", async
 
   assert.equal(calls.count, 1);
   assert.equal(result.fallback, false);
-  assert.equal(result.modelUsed, "gpt-4o-mini");
+  assert.equal(result.modelUsed, "gpt-6-luna");
   assert.deepEqual(result.memo.lines, [
     "Mom, happy Halloween from Mochi!",
     "I see pumpkin lights,",
@@ -328,7 +328,7 @@ test("valid Korean structured memo reaches the AI path without fallback", async 
 
   assert.equal(calls.count, 1);
   assert.equal(result.fallback, false);
-  assert.equal(result.modelUsed, "gpt-4o-mini");
+  assert.equal(result.modelUsed, "gpt-6-luna");
   assert.equal(result.memo.locale, "ko");
   assert.equal(result.memo.lines.length, 4);
 });
@@ -358,7 +358,7 @@ test("Bibo's birthday caption retries when occasion context is missing", async (
   });
 
   assert.equal(result.fallback, false);
-  assert.equal(result.modelUsed, "gpt-4o-mini");
+  assert.equal(result.modelUsed, "gpt-6-luna");
   assert.equal(result.attempts, 2);
   assert.deepEqual(result.failureCodes, ["memo_occasion_relevance"]);
   assert.equal(result.memo.lines[0], "엄마, 나 bibo야!");

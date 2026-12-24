@@ -1,76 +1,19 @@
 import type { Metadata, Viewport } from "next";
-import {
-  Cormorant_Garamond,
-  Courier_Prime,
-  Inter,
-  Marcellus,
-  Nanum_Myeongjo,
-  Nanum_Pen_Script,
-  Noto_Sans_KR,
-  Noto_Serif_KR,
-  Playfair_Display,
-} from "next/font/google";
 import { Suspense } from "react";
 import { RememberPet } from "@/components/remember-pet";
 import { Providers } from "./providers";
 import { SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site-url";
+import marcellus from "@/fonts/google/Marcellus/Marcellus.module.css";
+import playfair from "@/fonts/google/Playfair_Display/Playfair_Display.module.css";
+import cormorant from "@/fonts/google/Cormorant_Garamond/Cormorant_Garamond.module.css";
+import inter from "@/fonts/google/Inter/Inter.module.css";
+import courierPrime from "@/fonts/google/Courier_Prime/Courier_Prime.module.css";
+import notoSerifKr from "@/fonts/google/Noto_Serif_KR/Noto_Serif_KR.module.css";
+import nanumMyeongjo from "@/fonts/google/Nanum_Myeongjo/Nanum_Myeongjo.module.css";
+import notoSansKr from "@/fonts/google/Noto_Sans_KR/Noto_Sans_KR.module.css";
+import nanumPen from "@/fonts/google/Nanum_Pen_Script/Nanum_Pen_Script.module.css";
+import { preloadSiteFonts } from "@/fonts/preload";
 import "./globals.css";
-
-const marcellus = Marcellus({
-  variable: "--font-marcellus",
-  subsets: ["latin"],
-  weight: "400",
-});
-
-const playfair = Playfair_Display({
-  variable: "--font-playfair",
-  subsets: ["latin"],
-});
-
-const cormorant = Cormorant_Garamond({
-  variable: "--font-cormorant",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-});
-
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-});
-
-const courierPrime = Courier_Prime({
-  variable: "--font-courier-prime",
-  subsets: ["latin"],
-  weight: ["400", "700"],
-});
-
-const notoSerifKr = Noto_Serif_KR({
-  variable: "--font-noto-serif-kr",
-  weight: ["200", "300"],
-  display: "swap",
-  preload: false,
-});
-
-const nanumMyeongjo = Nanum_Myeongjo({
-  variable: "--font-nanum-myeongjo",
-  weight: ["400", "700"],
-  display: "swap",
-  preload: false,
-});
-
-const notoSansKr = Noto_Sans_KR({
-  variable: "--font-noto-sans-kr",
-  weight: ["400", "500"],
-  display: "swap",
-  preload: false,
-});
-
-const nanumPen = Nanum_Pen_Script({
-  variable: "--font-pen",
-  weight: "400",
-  display: "swap",
-  preload: false,
-});
 
 /** 프로덕션에서 오래된 정적 HTML이 남지 않도록 (Vercel 엣지·프리렌더 갱신) */
 export const dynamic = "force-dynamic";
@@ -160,6 +103,7 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  preloadSiteFonts();
   return (
     <html
       lang="ko"

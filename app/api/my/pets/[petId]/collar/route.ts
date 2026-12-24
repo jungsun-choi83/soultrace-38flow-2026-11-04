@@ -24,6 +24,7 @@ export async function POST(request: Request, { params }: Params) {
   const { petId } = await params;
   const access = await requireOwnedPet(petId);
   if (!access.ok) return access.response;
+  if (access.pet.life_status !== "living") return privateJson({ error: "not_living" }, 403);
   const body = (await request.json().catch(() => null)) as { deviceId?: unknown; firmware?: unknown; protocolVersion?: unknown } | null;
   if (isSimulatedDeviceId(body?.deviceId)) return privateJson({ error: "simulated_device" }, 400);
   if (!isHardwareId(body?.deviceId)) return privateJson({ error: "invalid_device" }, 400);

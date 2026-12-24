@@ -83,8 +83,26 @@ export async function GET() {
       orderBy,
     );
 
+    // The journal tables hide entries of pets that are no longer memorial. An owner's
+    // export must still include them, so it reads through an owner-only function.
+    const journalRecords = (async () => {
+      const { data, error } = await auth.rpc("export_my_mood_journal");
+      if (!error) {
+        const found = data as { entries: Record<string, unknown>[]; attachments: Record<string, unknown>[] };
+        return [{ rows: found.entries, missing: false }, { rows: found.attachments, missing: false }] as const;
+      }
+      if (error.code !== "PGRST202" && error.code !== "42883") {
+        throw new Error(`export_my_mood_journal:${error.code ?? "query_failed"}`);
+      }
+      // The function is not installed yet: read what the tables allow.
+      return Promise.all([
+        ownedAndPetScoped("pet_mood_journal", "entry_id"),
+        ownedAndPetScoped("pet_mood_journal_attachments", "attachment_id"),
+      ]);
+    })();
+
     const [timelineEntries, timelineAssets, archiveMemories, photoMoments, archiveVideos,
-      submissions, polaroids, moodJournal, beamScenes, walks, walkActivity, collarDevices,
+      submissions, polaroids, [moodJournal, moodJournalAttachments], beamScenes, walks, walkActivity, collarDevices,
       collarActivity, legacyLinks] = await Promise.all([
       ownedAndPetScoped("pet_timeline_entries", "entry_id"),
       ownedAndPetScoped("pet_timeline_assets", "asset_id"),
@@ -93,7 +111,7 @@ export async function GET() {
       ownedAndPetScoped("life_archive_videos", "video_id"),
       ownedAndPetScoped("soul_trace_submissions", "submission_id"),
       ownerScoped("seasonal_polaroid_results", "result_id"),
-      ownedAndPetScoped("pet_mood_journal", "entry_id"),
+      journalRecords,
       ownedAndPetScoped("beam_scene_previews", "scene_id"),
       ownedAndPetScoped("pet_walk_sessions", "walk_id"),
       petIds.length ? readRows(db, "pet_walk_activity", [], "walk_id", [{ column: "pet_id", values: petIds }]) : Promise.resolve({ rows: [], missing: false }),
@@ -133,6 +151,7 @@ export async function GET() {
       timelineAssets: timelineAssets.rows,
       polaroids: polaroids.rows,
       moodJournal: moodJournal.rows,
+      moodJournalAttachments: moodJournalAttachments.rows,
       beamScenes: beamScenes.rows,
       walks: walks.rows,
       walkActivity: walkActivity.rows,
@@ -144,7 +163,7 @@ export async function GET() {
       ["letters", submissions], ["letterAnswers", submissionAnswers], ["legacyLetters", legacyProfiles],
       ["legacyLetterAnswers", legacyAnswers], ["memories", archiveMemories], ["photoMoments", photoMoments],
       ["photos", archivePhotos], ["videos", archiveVideos], ["timelineEntries", timelineEntries],
-      ["timelineAssets", timelineAssets], ["polaroids", polaroids], ["moodJournal", moodJournal],
+      ["timelineAssets", timelineAssets], ["polaroids", polaroids], ["moodJournal", moodJournal], ["moodJournalAttachments", moodJournalAttachments],
       ["beamScenes", beamScenes], ["walks", walks], ["walkActivity", walkActivity],
       ["collarDevices", collarDevices], ["collarActivity", collarActivity], ["legacyLinks", legacyLinks],
     ] as const;

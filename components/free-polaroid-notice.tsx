@@ -26,7 +26,7 @@ export function FreePolaroidNotice({ petId }: { petId: string }) {
   if (remaining > 0) {
     // A signed-in owner makes this pet's free Polaroid in the account's own flow,
     // never in the guest trial (/try), which would start a separate guest pet.
-    return <Link href={withBack(polaroidHrefFromArchive(petId))} className="mt-3 block text-sm font-semibold tracking-[-0.03em] text-[#3f5c45]">우리아이 첫 폴라로이드 만들기</Link>;
+    return <Link href={withBack(polaroidHrefFromArchive(petId))} className="mt-3 block text-sm font-semibold tracking-[-0.03em] text-[#3f5c45] underline decoration-[#9BAA8D] underline-offset-4">우리아이 첫 폴라로이드 만들기</Link>;
   }
-  return <Link href="/premium" className="mt-3 block text-sm font-semibold text-[#1e4d3a]">추가 콘텐츠 만들기</Link>;
+  return <Link href="/premium" className="mt-3 block text-sm font-semibold text-[#1e4d3a] underline decoration-[#9BAA8D] underline-offset-4">추가 콘텐츠 만들기</Link>;
 }

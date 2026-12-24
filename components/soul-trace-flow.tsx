@@ -26,6 +26,7 @@ import {
   letterOpeningFontFamily,
 } from "@/components/generated-letter-fonts";
 import { useLocale } from "@/components/locale-provider";
+import { preloadLetterFonts } from "@/fonts/preload";
 import type { Locale } from "@/lib/i18n";
 import { letterModePath, modeCopy, type LetterMode } from "@/lib/letter-mode";
 import Link from "next/link";
@@ -35,7 +36,7 @@ import {
   pollAiGenerationResult,
 } from "@/lib/ai-generation-polling";
 import { consumeLetterSseStream } from "@/lib/consume-letter-sse";
-import { readPartnerCode } from "@/lib/partner";
+import { readPartnerCode } from "@/lib/partner-code";
 import {
   isServiceChannelCompatible,
   serviceChannelConflictsWithPet,
@@ -113,8 +114,7 @@ import {
 import { toJpeg } from "html-to-image";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { FaFacebookF, FaInstagram, FaLine, FaTiktok, FaXTwitter, FaYoutube } from "react-icons/fa6";
-import { HiOutlineLink } from "react-icons/hi2";
+import { FaFacebookF, FaInstagram, FaLine, FaTiktok, FaXTwitter, FaYoutube, HiOutlineLink } from "@/components/icons";
 
 export type GeneratedResult = SessionGeneratedResult;
 
@@ -247,6 +247,7 @@ export function SoulTraceFlow({
   initialServiceChannel = null,
   initialPetId = null,
 }: SoulTraceFlowProps) {
+  preloadLetterFonts();
   const { lang, t, messages } = useLocale();
   const copy = modeCopy(messages, mode);
 
@@ -1572,7 +1573,7 @@ export function SoulTraceFlow({
       window.history.back();
       return;
     }
-    window.location.assign(letterModePath(mode));
+    window.location.assign(letterModePath(mode) + (initialPetId ? "?petId=" + encodeURIComponent(initialPetId) : ""));
   };
 
   const resetTest = () => {
@@ -2120,10 +2121,10 @@ export function SoulTraceFlow({
             <div className="mt-8 flex items-center justify-center text-[10px] font-extralight text-[#4a4744]/95 sm:text-[11px]">
               <button
                 type="button"
-                onClick={resetTest}
+                onClick={initialResult && initialPetId ? goBackFromResult : resetTest}
                 className={`transition hover:text-[#6b6865] ${lang === "ko" ? "font-ko" : "font-display-en"}`}
               >
-                {t("result.retryTest")}
+                {initialResult && initialPetId ? (lang === "ko" ? "새 편지 만들기" : "Create another letter") : t("result.retryTest")}
               </button>
             </div>
             {error ? <p className="text-center text-sm text-red-300">{error}</p> : null}

@@ -1,20 +1,9 @@
-import { Allura, Caveat, Gowun_Dodum } from "next/font/google";
 import localFont from "next/font/local";
+import englishLetterOpeningFont from "@/fonts/google/Allura/Allura.module.css";
+import englishLetterBodyFont from "@/fonts/google/Caveat/Caveat.module.css";
+import koreanLivingLetterFont from "@/fonts/google/Gowun_Dodum/Gowun_Dodum.module.css";
 import type { Locale } from "@/lib/i18n";
 import type { LetterMode } from "@/lib/letter-mode";
-
-export const englishLetterBodyFont = Caveat({
-  variable: "--font-letter-en-body",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-export const englishLetterOpeningFont = Allura({
-  variable: "--font-letter-en-opening",
-  subsets: ["latin"],
-  weight: "400",
-  display: "swap",
-});
 
 export const koreanLetterFont = localFont({
   src: "../public/fonts/UnPen.ttf",
@@ -25,13 +14,8 @@ export const koreanLetterFont = localFont({
   fallback: ["Noto Serif KR", "Nanum Myeongjo", "serif"],
 });
 
-/** Living letters: rounded gothic close to Seoul Namsan, not myeongjo. */
-export const koreanLivingLetterFont = Gowun_Dodum({
-  variable: "--font-letter-ko-living",
-  weight: "400",
-  subsets: ["latin"],
-  display: "swap",
-});
+/** koreanLivingLetterFont is for living letters: rounded gothic close to Seoul Namsan, not myeongjo. */
+export { englishLetterBodyFont, englishLetterOpeningFont, koreanLivingLetterFont };
 
 const LIVING_KOREAN_LETTER_STACK =
   "var(--font-letter-ko-living), 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";

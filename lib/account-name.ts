@@ -24,9 +24,9 @@ export function accountNameErrorFromDatabase(message: string | null | undefined,
 
 export const ACCOUNT_NAME_COPY = {
   ko: {
-    label: "이름",
+    label: "표시 이름",
     notSet: "설정 안 함",
-    hint: "가족 공유와 산책 기록에서 가족에게 보이는 이름이에요.",
+    hint: "가족에게 보여요.",
     placeholder: "예: 민지, 엄마 (30자 이내)",
     edit: "변경",
     save: "저장",
@@ -37,9 +37,9 @@ export const ACCOUNT_NAME_COPY = {
     failed: "잠시 후 다시 시도해 주세요.",
   },
   en: {
-    label: "Name",
+    label: "Display name",
     notSet: "Not set",
-    hint: "Shown to your family in Family Sharing and walk history.",
+    hint: "Visible to your family.",
     placeholder: "e.g. Minji, Mom (up to 30 characters)",
     edit: "Edit",
     save: "Save",

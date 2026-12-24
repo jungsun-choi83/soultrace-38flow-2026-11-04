@@ -123,7 +123,9 @@ function logOwnerSetupFailure(
   if (terminal) console.error("[pet-first] owner setup failed", { stage });
 }
 
-const PET_SELECT = "pet_id, owner_user_id, pet_name, life_status, species, birthday, adopted_on, traits, created_at";
+const PET_SELECT = "pet_id, owner_user_id, pet_name, life_status, species, birthday, adopted_on, traits, walking_habits, special_behaviors, family_stories, created_at";
+const PET_SELECT_STATUS_PROFILE = "pet_id, owner_user_id, pet_name, life_status, species, birthday, adopted_on, traits, created_at";
+const PET_SELECT_STATUS_ONLY = "pet_id, owner_user_id, pet_name, life_status, created_at";
 const PET_SELECT_BASE = "pet_id, owner_user_id, pet_name, created_at";
 
 type OwnedPetRow = {
@@ -136,6 +138,9 @@ type OwnedPetRow = {
   birthday?: string | null;
   adopted_on?: string | null;
   traits?: string | null;
+  walking_habits?: string | null;
+  special_behaviors?: string | null;
+  family_stories?: string | null;
 };
 
 export async function selectOwnedPet(supabase: AuthClient, userId: string, petId: string) {
@@ -147,13 +152,31 @@ export async function selectOwnedPet(supabase: AuthClient, userId: string, petId
     .maybeSingle();
   if (!full.error) return { ...full, data: full.data as OwnedPetRow | null };
   if (full.error.code !== "42703") return { ...full, data: null as OwnedPetRow | null };
-  const fallback = await supabase
+  const statusProfile = await supabase
+    .from("soul_trace_pets")
+    .select(PET_SELECT_STATUS_PROFILE)
+    .eq("pet_id", petId)
+    .eq("owner_user_id", userId)
+    .maybeSingle();
+  if (!statusProfile.error || statusProfile.error.code !== "42703") {
+    return { ...statusProfile, data: statusProfile.data as OwnedPetRow | null };
+  }
+  const statusOnly = await supabase
+    .from("soul_trace_pets")
+    .select(PET_SELECT_STATUS_ONLY)
+    .eq("pet_id", petId)
+    .eq("owner_user_id", userId)
+    .maybeSingle();
+  if (!statusOnly.error || statusOnly.error.code !== "42703") {
+    return { ...statusOnly, data: statusOnly.data as OwnedPetRow | null };
+  }
+  const base = await supabase
     .from("soul_trace_pets")
     .select(PET_SELECT_BASE)
     .eq("pet_id", petId)
     .eq("owner_user_id", userId)
     .maybeSingle();
-  return { ...fallback, data: fallback.data as OwnedPetRow | null };
+  return { ...base, data: base.data as OwnedPetRow | null };
 }
 
 export { privateJson };

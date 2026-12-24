@@ -4,7 +4,7 @@ import {
   seasonalPolaroidRequestHash,
 } from "@/lib/seasonal-polaroid-admission";
 import { aiGenerationIdentityHash, guardHttpResponse, sha256Hex } from "@/lib/ai-generation-guard";
-import { validateSeasonalPolaroidRequest, type SeasonalPolaroidQuestionnaire } from "@/lib/seasonal-polaroid-contract";
+import { isPolaroidComposition, validateSeasonalPolaroidRequest, type SeasonalPolaroidQuestionnaire } from "@/lib/seasonal-polaroid-contract";
 import { issueSeasonalPolaroidCapability, seasonalPolaroidCapabilityConfigured } from "@/lib/seasonal-polaroid-capability";
 import { isSeasonalPolaroidEnabled } from "@/lib/seasonal-polaroid-feature";
 import { isPolaroidOccasionAdmitted, isPolaroidThemeAdmitted } from "@/lib/polaroid-theme-catalog";
@@ -231,12 +231,13 @@ export async function POST(request: Request): Promise<Response> {
     ...(generationMode ? { generationMode: generationMode as "preserve-original-scene" } : {}),
   };
   if (selectedPet) {
-    // Canonical identity/status always come from the owned pet row. Missing
-    // legacy profile fields remain questionnaire answers and are never saved
-    // back to the pet profile.
-    answers.petName = selectedPet.pet_name.slice(0, 12);
-    if (typeof selectedPet.species === "string" && ["dog", "cat", "rabbit", "hamster", "bird", "other"].includes(selectedPet.species)) {
-      answers.species = selectedPet.species;
+    // Canonical name/status and any registered species come from the owned pet
+    // row. Composition-style requests may omit species when the profile does;
+    // their prompt uses the selected photo as the animal identity reference.
+    answers.petName = isPolaroidComposition(answers) ? selectedPet.pet_name : selectedPet.pet_name.slice(0, 12);
+    const profileSpecies = typeof selectedPet.species === "string" ? selectedPet.species.trim().toLowerCase() : "";
+    if (["dog", "cat", "rabbit", "hamster", "bird", "other"].includes(profileSpecies)) {
+      answers.species = profileSpecies;
     }
     if (selectedPet.life_status === "living") answers.status = "living";
     if (selectedPet.life_status === "memorial") answers.status = "passed";

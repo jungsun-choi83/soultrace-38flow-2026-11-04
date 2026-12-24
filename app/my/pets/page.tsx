@@ -40,5 +40,9 @@ export default async function MyPetsPage({ searchParams }: { searchParams: Promi
   // A pet named in the address that this account cannot open is dropped from the
   // address (never shown as another pet's selection).
   if (rawPet !== undefined && !roster.pets.some((pet) => pet.petId === activePetId)) redirect("/my/pets");
-  return <PetRoster pets={roster.pets} activePetId={activePetId} />;
+  const manageValue = params.manage;
+  const manageMode = (Array.isArray(manageValue) ? manageValue[0] : manageValue) === "1";
+  const backValue = params.back;
+  const manageBack = Array.isArray(backValue) ? backValue[0] ?? null : backValue ?? null;
+  return <PetRoster pets={roster.pets} activePetId={activePetId} manageMode={manageMode} manageBack={manageBack} />;
 }

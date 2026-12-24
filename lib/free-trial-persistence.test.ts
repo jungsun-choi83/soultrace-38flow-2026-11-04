@@ -51,7 +51,7 @@ test("failed generation releases a reserved allowance for retry", () => {
 });
 
 test("result images use a private bucket and authenticated retrieval checks ownership", () => {
-  assert.match(migration, /values\('free-trial-results','free-trial-results',false\)/);
+  assert.match(migration, /values\('free-trial-results','free-trial-results',false,10485760,array\['image\/jpeg','image\/png','image\/webp'\]\)/);
   assert.match(migration, /authorize_free_trial_result/);
   assert.match(server, /authorize_free_trial_result/);
   assert.match(server, /storage\.from\(BUCKET\)\.download/);

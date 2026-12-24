@@ -9,7 +9,7 @@ import {
   readAiGenerationJob,
   type AiGuardDecision,
 } from "./ai-generation-guard";
-import type { SeasonalPolaroidQuestionnaire } from "./seasonal-polaroid-contract.ts";
+import { isPolaroidComposition, keepsOriginalPolaroidScene, type SeasonalPolaroidQuestionnaire } from "./seasonal-polaroid-contract.ts";
 import {
   cleanupSeasonalPolaroidInputs,
   createSeasonalPolaroidInputAttempt,
@@ -40,14 +40,14 @@ export type SeasonalPolaroidQueuePayload = {
     petName: string;
     species: string;
     status: string;
-    costume: string;
-    scene: string;
-    vibe: string;
-    personalities: string[];
-    habit: string;
-    customHabit: string;
-    callName: string;
-    customCallName: string;
+    costume?: string;
+    scene?: string;
+    vibe?: string;
+    personalities?: string[];
+    habit?: string;
+    customHabit?: string;
+    callName?: string;
+    customCallName?: string;
     personalDetail?: string;
     occasionQuestion1?: string;
     occasionQuestion2?: string;
@@ -65,6 +65,19 @@ export type SeasonalPolaroidQueuePayload = {
 };
 
 function normalizedAnswers(answers: SeasonalPolaroidQuestionnaire): SeasonalPolaroidQueuePayload["answers"] {
+  if (isPolaroidComposition(answers)) {
+    return {
+      themeId: answers.themeId,
+      occasionId: answers.occasionId,
+      questionnaireVersion: answers.questionnaireVersion,
+      locale: answers.locale,
+      petName: answers.petName.trim(),
+      species: answers.species,
+      status: answers.status,
+      generationNonce: answers.generationNonce?.trim() ?? "",
+      ...(keepsOriginalPolaroidScene(answers) ? { generationMode: "preserve-original-scene" as const } : {}),
+    };
+  }
   const generationMode = String(answers.generationMode ?? "").trim();
   const base = {
     themeId: String(answers.themeId).trim(),
@@ -197,7 +210,7 @@ export function parseSeasonalPolaroidQueuePayload(
     !answers || typeof answers !== "object" ||
     typeof answers.petName !== "string" || typeof answers.species !== "string" ||
     typeof answers.status !== "string" || typeof answers.themeId !== "string" ||
-    typeof answers.locale !== "string" || !Array.isArray(answers.personalities) ||
+    typeof answers.locale !== "string" || (!isPolaroidComposition(answers) && !Array.isArray(answers.personalities)) ||
     (payload.photoMetadata !== undefined && !isPhotoMetadata(payload.photoMetadata))
   ) return null;
   if (payload.guestTrialReservationId !== undefined &&

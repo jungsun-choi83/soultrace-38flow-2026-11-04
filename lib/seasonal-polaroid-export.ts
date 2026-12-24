@@ -303,6 +303,8 @@ export async function renderSeasonalPolaroidCanvas(node: HTMLElement): Promise<H
 }
 
 export async function exportSeasonalPolaroidPng(node: HTMLElement): Promise<Blob | null> {
-  const output = await renderSeasonalPolaroidCanvas(node);
+  const print = node.querySelector<HTMLCanvasElement>("canvas[data-composition-print]");
+  if (print && !print.dataset.ready) return null;
+  const output = print ?? await renderSeasonalPolaroidCanvas(node);
   return new Promise<Blob | null>((resolve) => output.toBlob(resolve, "image/png"));
 }

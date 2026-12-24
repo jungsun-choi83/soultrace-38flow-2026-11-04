@@ -2,6 +2,7 @@ import type {
   SeasonalPolaroidQuestionnaire,
   SeasonalPolaroidResult,
 } from "@/lib/seasonal-polaroid-contract";
+import { isPolaroidComposition } from "./seasonal-polaroid-contract.ts";
 
 export const SEASONAL_POLAROID_SESSION_KEY = "soul-trace-seasonal-polaroid-generation";
 export const SEASONAL_POLAROID_KIND = "seasonal_polaroid" as const;
@@ -9,6 +10,8 @@ export const SEASONAL_POLAROID_KIND = "seasonal_polaroid" as const;
 export type SeasonalPolaroidJobStatus = "queued" | "processing" | "succeeded" | "failed";
 
 export type SeasonalPolaroidGenerationSession = {
+  ownerId: string;
+  resultKey: string;
   jobId: string;
   capability: string;
   locale: "ko" | "en";
@@ -63,6 +66,7 @@ export function buildSeasonalPolaroidFormData(
   petId?: string | null,
 ): FormData {
   const formData = new FormData();
+  const compositionFlow = isPolaroidComposition(answers);
   formData.append("primaryPhoto", primaryPhoto, primaryPhoto.name);
 
   formData.append("themeId", String(answers.themeId));
@@ -72,18 +76,20 @@ export function buildSeasonalPolaroidFormData(
   formData.append("locale", String(answers.locale));
   formData.append("petName", answers.petName);
   if (petId) formData.append("petId", petId);
-  formData.append("species", answers.species);
+  if (answers.species) formData.append("species", answers.species);
   formData.append("status", answers.status);
-  formData.append("costume", answers.costume);
-  formData.append("scene", answers.scene);
-  formData.append("vibe", answers.vibe);
-  formData.append("personalities", JSON.stringify(answers.personalities));
-  formData.append("habit", answers.habit);
-  formData.append("customHabit", answers.customHabit ?? "");
-  formData.append("callName", answers.callName);
-  formData.append("occasionQuestion1", String(answers.occasionQuestion1 ?? ""));
-  formData.append("occasionQuestion2", String(answers.occasionQuestion2 ?? ""));
-  formData.append("customCallName", answers.customCallName ?? "");
+  if (!compositionFlow) {
+    formData.append("costume", answers.costume);
+    formData.append("scene", answers.scene);
+    formData.append("vibe", answers.vibe);
+    formData.append("personalities", JSON.stringify(answers.personalities));
+    formData.append("habit", answers.habit);
+    formData.append("customHabit", answers.customHabit ?? "");
+    formData.append("callName", answers.callName);
+    formData.append("occasionQuestion1", String(answers.occasionQuestion1 ?? ""));
+    formData.append("occasionQuestion2", String(answers.occasionQuestion2 ?? ""));
+    formData.append("customCallName", answers.customCallName ?? "");
+  }
   if (answers.generationNonce) formData.append("generationNonce", answers.generationNonce);
   return formData;
 }
@@ -226,18 +232,23 @@ export async function fetchSeasonalPolaroidImage(
 
 export function saveSeasonalPolaroidSession(session: SeasonalPolaroidGenerationSession): void {
   try {
-    window.sessionStorage.setItem(SEASONAL_POLAROID_SESSION_KEY, JSON.stringify(session));
+    window.sessionStorage.setItem(sessionKey(session.ownerId, session.resultKey), JSON.stringify(session));
   } catch {
     // Session storage is optional; the current tab can continue polling.
   }
 }
 
-export function readSeasonalPolaroidSession(): SeasonalPolaroidGenerationSession | null {
+function sessionKey(ownerId: string, resultKey: string) {
+  return [SEASONAL_POLAROID_SESSION_KEY, ownerId, resultKey].join(":");
+}
+
+export function readSeasonalPolaroidSession(ownerId: string, resultKey: string): SeasonalPolaroidGenerationSession | null {
   try {
-    const raw = window.sessionStorage.getItem(SEASONAL_POLAROID_SESSION_KEY);
+    const raw = window.sessionStorage.getItem(sessionKey(ownerId, resultKey));
     if (!raw) return null;
     const value = JSON.parse(raw) as Partial<SeasonalPolaroidGenerationSession>;
     if (
+      value.ownerId !== ownerId || value.resultKey !== resultKey ||
       typeof value.jobId !== "string" ||
       typeof value.capability !== "string" ||
       !["ko", "en"].includes(String(value.locale)) ||
@@ -252,9 +263,9 @@ export function readSeasonalPolaroidSession(): SeasonalPolaroidGenerationSession
   }
 }
 
-export function clearSeasonalPolaroidSession(): void {
+export function clearSeasonalPolaroidSession(session: SeasonalPolaroidGenerationSession): void {
   try {
-    window.sessionStorage.removeItem(SEASONAL_POLAROID_SESSION_KEY);
+    window.sessionStorage.removeItem(sessionKey(session.ownerId, session.resultKey));
   } catch {
     // Ignore blocked storage.
   }

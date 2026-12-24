@@ -8,6 +8,7 @@ import {
 import { TemporaryPhotoMoments } from "@/components/temporary-photo-moments";
 import { TemporaryVideoMemories } from "@/components/temporary-video-memories";
 import { useLocale } from "@/components/locale-provider";
+import { preloadLetterFonts } from "@/fonts/preload";
 import type { Locale } from "@/lib/i18n";
 import { saveTemporaryLifeArchive } from "@/lib/life-archive-temporary";
 import Image from "next/image";
@@ -72,6 +73,7 @@ export function LifeArchivePreview({
   backHref = "/choose",
   archiveQuery = "",
 }: LifeArchivePreviewProps) {
+  preloadLetterFonts();
   const { lang, t } = useLocale();
   const router = useRouter();
   const [fullLetterOpen, setFullLetterOpen] = useState(false);

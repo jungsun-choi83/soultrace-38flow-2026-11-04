@@ -1,12 +1,18 @@
 import type { Metadata } from "next";
 
-import { MyPolaroidsPage } from "@/components/my-polaroids-page";
+import { redirect } from "next/navigation";
+import { hrefWithSearchParams } from "@/lib/search-params";
+import type { ServerSearchParams } from "@/lib/search-params";
 
 export const metadata: Metadata = {
   title: "My Polaroids",
   robots: { index: false, follow: false },
 };
 
-export default function MyPolaroidsRoute() {
-  return <MyPolaroidsPage />;
+export default async function MyPolaroidsRoute({ searchParams }: { searchParams: Promise<ServerSearchParams> }) {
+  const params = await searchParams;
+  const { petId, pet, ...rest } = params;
+  redirect(hrefWithSearchParams("/memories", {
+    ...rest, pet: petId ?? pet, view: "months", category: "polaroid",
+  }));
 }

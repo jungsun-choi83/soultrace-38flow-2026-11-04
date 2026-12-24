@@ -15,7 +15,7 @@ import {
 import { POLAROID_THEME_IDS } from "./polaroid-themes.ts";
 
 const entry = readFileSync("components/polaroid-entry.tsx", "utf8");
-const gallery = readFileSync("components/my-polaroids-page.tsx", "utf8");
+const gallery = readFileSync("components/saved-polaroid.tsx", "utf8");
 const frame = readFileSync("components/seasonal-polaroid-frame.tsx", "utf8");
 
 const ART_STYLE_FRAMES: Array<[string, string]> = [
@@ -77,13 +77,13 @@ test("saved result metadata wins over the in-progress questionnaire draft", () =
   assert.equal(resolvePolaroidFrameThemeId("", "  "), null);
 });
 
-test("result, gallery, preview, and export all frame from the same resolver", () => {
+test("legacy previews retain their templates and saved prints use the composition canvas", () => {
   // The result view no longer frames from the draft alone.
   assert.match(entry, /themeId=\{resolvePolaroidFrameThemeId\(generationResult\?\.themeId, answers\.themeId\) \?\? ""\}/);
   assert.doesNotMatch(entry, /<PolaroidGenerationExperience[\s\S]{0,400}themeId=\{answers\.themeId\}/);
 
-  // The gallery frames from the saved row.
-  assert.match(gallery, /themeId=\{item\.themeId\}/);
+  assert.match(gallery, /<CompositionPrint/);
+  assert.doesNotMatch(gallery, /<SeasonalPolaroidFrame/);
 
   // The live preview still frames from the choice being made, which is correct
   // while there is no saved result yet.

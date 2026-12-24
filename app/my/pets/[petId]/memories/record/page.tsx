@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
-import { PetFirstMemory } from "@/components/pet-first-memory";
+import { PetMemoryRecorderScreen } from "@/components/pet-memory-recorder-screen";
 import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
 import { authEntryForPage } from "@/lib/auth-redirect";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { memoriesMonthHref } from "@/lib/memory-library";
 import { isPetFirstArchiveEnabled, isUuid, seoulToday } from "@/lib/pet-first-archive";
-import { loadPetProfile } from "@/lib/pet-first-archive-data";
+import { loadMemoriesPets, loadPetProfile } from "@/lib/pet-first-archive-data";
 import { resolvePetRole } from "@/lib/pet-family-server";
 import { noIndexRobots } from "@/lib/site-url";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
@@ -39,5 +39,6 @@ export default async function PetMemoryRecordPage({ params, searchParams }: { pa
     notFound();
   }
 
-  return <PetFirstMemory profile={result.profile} today={seoulToday()} />;
+  const pets = await loadMemoriesPets(supabase, user.id);
+  return <PetMemoryRecorderScreen profile={result.profile} pets={pets ?? undefined} today={seoulToday()} />;
 }

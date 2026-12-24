@@ -38,7 +38,7 @@ export function WelcomeExperience({ choiceHref }: { choiceHref: string }) {
           <Link href="/auth?returnTo=/dashboard&mode=signin" className={`mt-4 inline-flex min-h-11 items-center text-sm text-[#1e4d3a] underline decoration-[#cbb58e] underline-offset-4 ${body}`}>
             {copy.welcomeLogin}
           </Link>
-          <Link href="/create" className={`mt-2 block text-xs text-[#8a7460] ${body}`}>
+          <Link href="/create" className={`mt-2 block text-xs text-[#8a7460] underline decoration-[#cbb58e] underline-offset-4 ${body}`}>
             {copy.welcomePolaroid}
           </Link>
         </section>

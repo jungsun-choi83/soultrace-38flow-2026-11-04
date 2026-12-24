@@ -2,6 +2,7 @@ import { isMissingRelationError, isUuid } from "@/lib/pet-first-archive";
 import { authorizeMemoryPolaroidPhoto } from "@/lib/memory-library";
 import { requireOwnedPet } from "@/lib/pet-first-archive-server";
 import { SEASONAL_POLAROID_PHOTO_MAX_BYTES } from "@/lib/seasonal-polaroid-photo";
+import { thumbnailPathFor } from "@/lib/memory-media";
 
 const PRIVATE_HEADERS = {
   "Cache-Control": "private, no-store",
@@ -83,9 +84,16 @@ export async function GET(
   }
 
   if (!source) return errorResponse("not_found", 404);
-  const { data: image, error: downloadError } = await access.supabase.storage
+  let image: Blob | null = null;
+  let contentType = source.contentType;
+  if (new URL(_request.url).searchParams.get("preview") === "1" && source.contentType.startsWith("image/")) {
+    const { data: thumbnail } = await access.supabase.storage.from(source.storageBucket).download(thumbnailPathFor(source.storagePath));
+    if (thumbnail?.size) { image = thumbnail; contentType = "image/webp"; }
+  }
+  const { data: original, error: downloadError } = image ? { data: image, error: null } : await access.supabase.storage
     .from(source.storageBucket)
     .download(source.storagePath);
+  image = original;
   if (downloadError || !image) {
     console.error("[pet-first] Polaroid source image download failed", { code: downloadError?.name ?? "missing" });
     return errorResponse("unavailable", 503);
@@ -96,7 +104,7 @@ export async function GET(
     status: 200,
     headers: {
       ...PRIVATE_HEADERS,
-      "Content-Type": source.contentType,
+      "Content-Type": contentType,
       "Content-Length": String(image.size),
     },
   });

@@ -17,7 +17,7 @@ export function LifeArchiveAccessRequired() {
         <Link href="/choose" className="mt-8 inline-flex min-h-12 items-center justify-center rounded-xl border border-[#8fb4c8]/50 px-6 py-3 text-sm font-light text-[#F5E6C8] transition hover:bg-[#8fb4c8]/10">
           {t("lifeArchive.accessRequired.back")}
         </Link>
-        <Link href="/beam-scene" className="mt-3 inline-flex min-h-12 items-center justify-center px-6 py-3 text-sm font-light text-[#F5E6C8] underline-offset-4 hover:underline">
+        <Link href="/beam-scene" className="mt-3 inline-flex min-h-12 items-center justify-center px-6 py-3 text-sm font-light text-[#F5E6C8] underline underline-offset-4">
           {lang === "en" ? "Make an Eternal Beam scene" : "Eternal Beam 장면 만들기"}
         </Link>
       </section>

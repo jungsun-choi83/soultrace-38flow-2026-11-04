@@ -5,6 +5,8 @@ import test from "node:test";
 import { backRouteKey, returnToScreenHref } from "./back-link.ts";
 import {
   legacyAlbumHref,
+  memorialJourneyHref,
+  memoriesHref,
   memoriesMonthHref,
   memoriesTimelineHref,
   memoryRecordHref,
@@ -27,8 +29,9 @@ const profile = read("components/pet-first-profile.tsx");
 test("the profile's album, the Memories tab and the homes open the same Memories page", () => {
   const unified = memoriesMonthHref(PET);
   assert.equal(unified, `/memories?pet=${PET}&view=months`);
-  assert.equal(storyTabHrefs(PET, true, "living").memories, unified);
-  assert.equal(storyTabHrefs(PET, true, "memorial").memories, unified);
+  assert.equal(storyTabHrefs(PET, true, "living").memories, memoriesTimelineHref(PET, "living"));
+  assert.equal(storyTabHrefs(PET, true, "memorial").memories, memoriesHref(PET, "memorial"));
+  assert.equal(storyTabHrefs(PET, true, "memorial").journey, memorialJourneyHref(PET));
   // "Open the album" carries the profile as its way back.
   assert.match(profile, /const albumHref = memoriesMonthHref\(petId\);/);
   assert.match(profile, /<Link href=\{withBack\(albumHref\)\}/);
@@ -114,7 +117,7 @@ test("the timeline shows photos, videos and stories; Polaroids and Letters stay 
   assert.equal(memoriesTimelineHref(PET), `/memories?pet=${PET}&view=timeline`);
   assert.match(archive, /const records = items\.filter\(\(item\) => item\.origin !== "polaroid" && !isMoodJournalItem\(item\)\);/);
   // The whole archive (with written stories) is read for the timeline.
-  assert.match(archive, /\/\/ The timeline shows written stories too, so it reads the whole archive\.\n\s*if \(view !== "months"\) return "all";/);
+  assert.match(archive, /\/\/ The timeline shows written stories too, so it reads the whole archive\.\r?\n\s*if \(view !== "months"\) return "all";/);
   // Same records: thumbnails are the gallery's small copies and open the same viewer.
   assert.match(archive, /function TimelineEntry[\s\S]*<MediaThumb hit=\{hit\}/);
   assert.match(archive, /<img src=\{hit\.thumbUrl \?\? hit\.url\}/);
@@ -143,7 +146,7 @@ test("the old Album address opens the same pet's Memories, keeping month and bac
 
   const albumRoute = read("app/my/pets/[petId]/memories/page.tsx");
   assert.match(albumRoute, /const target = legacyAlbumHref\(petId, await searchParams\);/);
-  assert.match(albumRoute, /if \(!supabase \|\| !user\) redirect\(authEntryPath\(target\)\);\n\s*redirect\(target\);/);
+  assert.match(albumRoute, /if \(!supabase \|\| !user\) redirect\(authEntryPath\(target\)\);\r?\n\s*redirect\(target\);/);
   assert.doesNotMatch(albumRoute, /PetFirstMemory/);
   // The old import screen and its alias.
   const memoriesRoute = read("app/memories/page.tsx");

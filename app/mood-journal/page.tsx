@@ -6,7 +6,7 @@ import { MemorialSpaceClosed } from "@/components/memorial-space";
 import { MoodJournal } from "@/components/mood-journal";
 import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
 import { decideMemorialSpaceAccess } from "@/lib/memory-library";
-import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
+import { isPetFirstArchiveEnabled, isUuid, seoulToday } from "@/lib/pet-first-archive";
 import { guestPreviewProfile, loadPetProfile, pickOwnedPet } from "@/lib/pet-first-archive-data";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
@@ -33,7 +33,7 @@ export default async function MoodJournalPage({
 
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
-  if (!supabase || !user) return <MoodJournal profile={guestPreviewProfile("memorial")} />;
+  if (!supabase || !user) return <MoodJournal profile={guestPreviewProfile("memorial")} today={seoulToday()} />;
   // A pet named in the address is never swapped for another pet.
   if (petId && !isUuid(petId)) return <MemorialSpaceClosed reason="not_found" />;
   if (!petId) {
@@ -49,5 +49,5 @@ export default async function MoodJournalPage({
     return <MemorialSpaceClosed reason="not_memorial" petId={result.profile.petId} lifeStatus={result.profile.lifeStatus} />;
   }
 
-  return <MoodJournal profile={result.profile} />;
+  return <MoodJournal profile={result.profile} today={seoulToday()} />;
 }

@@ -316,6 +316,15 @@ textarea.st-field {
   font-weight: 700;
 }
 
+.st-tabbar-memorial .st-tab {
+  color: #5e5169;
+}
+
+.st-tabbar-memorial .st-tab[aria-current="page"] {
+  color: #fff;
+  background: #756580;
+}
+
 /* A tapped tab shows as selected at once, while its screen is on the way. */
 .st-tab:has([data-link-pending]) {
   color: #f6ebe3;
@@ -323,10 +332,19 @@ textarea.st-field {
   font-weight: 700;
 }
 
+.st-tabbar-memorial .st-tab:has([data-link-pending]) {
+  color: #fff;
+  background: #756580;
+}
+
 .st-tabbar:has([data-link-pending]) .st-tab[aria-current="page"]:not(:has([data-link-pending])) {
   color: #1e4d3a;
   background: transparent;
   font-weight: 400;
+}
+
+.st-tabbar-memorial:has([data-link-pending]) .st-tab[aria-current="page"]:not(:has([data-link-pending])) {
+  color: #5e5169;
 }
 
 @media (max-width: 360px) {
@@ -398,4 +416,136 @@ textarea.st-field {
   .st-btn {
     transition: none;
   }
+}
+
+/* Pet status theme: shared utility colors resolve to the selected pet's palette. */
+html[data-st-pet-theme="memorial"] {
+  --st-sage: #82738e;
+  --st-sage-deep: #53465d;
+  --st-brown: #53465d;
+  --st-ink: #53465d;
+  --st-ink-soft: #5e6058;
+  --st-focus: #82738e;
+  --st-card-edge: #ebe4ef;
+  --st-field-edge: #82738e;
+}
+
+html[data-st-pet-theme="memorial"] body {
+  background-color: #f8f5ee;
+  color: #53465d;
+}
+
+html[data-st-pet-theme="memorial"] [class~="bg-[#526447]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#526c52]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#45634b]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#55603a]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#697d62]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#65795f]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#5e765f]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#756580]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#2F352D]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#43543A]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#536944]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#10281f]"],
+html[data-st-pet-theme="memorial"] [class~="!bg-[#526447]"],
+html[data-st-pet-theme="memorial"] [class~="!bg-[#756580]"],
+html[data-st-pet-theme="memorial"] [class~="hover:bg-[#526c52]"],
+html[data-st-pet-theme="memorial"] [class~="hover:bg-[#43543A]"],
+html[data-st-pet-theme="memorial"] [class~="hover:bg-[#46502f]"],
+html[data-st-pet-theme="memorial"] [class~="hover:bg-[#675773]"] {
+  background-color: #82738e !important;
+}
+
+html[data-st-pet-theme="memorial"] [class~="bg-[#EEF1E8]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#EAF0E6]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#d4e4b9]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#f2f0ea]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#EEE9F1]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#F3F0F8]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#D9D1E8]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#E8EDDF]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#F1F3ED]"],
+html[data-st-pet-theme="memorial"] [class~="bg-[#C9D8BF]"] {
+  background-color: #ebe4ef !important;
+}
+
+html[data-st-pet-theme="memorial"] [class~="text-[#526447]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#526c52]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#45634b]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#697d62]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#65795f]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#5e765f]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#55603a]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#756580]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#5E5169]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#372B46]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#71618D]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#1e4d3a]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#163e2e]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#283b30]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#555a52]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#46502f]"] {
+  color: #53465d !important;
+}
+
+html[data-st-pet-theme="memorial"] [class~="text-[#43543A]"],
+html[data-st-pet-theme="memorial"] [class~="text-[#2F352D]"],
+html[data-st-pet-theme="memorial"] .st-headline {
+  color: #53465d !important;
+}
+
+html[data-st-pet-theme="memorial"] [class~="border-[#526447]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#526c52]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#45634b]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#55603a]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#697d62]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#9BAA8D]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#B9C5AF]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#756580]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#D3C9DC]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#D9D1E8]"] {
+  border-color: #ebe4ef !important;
+}
+
+html[data-st-pet-theme="memorial"] [class~="border-[#C9D8BF]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#C6D0B8]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#A8B69B]"],
+html[data-st-pet-theme="memorial"] [class~="border-[#D8E0D0]"] {
+  border-color: #ebe4ef !important;
+}
+
+html[data-st-pet-theme="memorial"] [class~="ring-[#526447]"],
+html[data-st-pet-theme="memorial"] [class~="ring-[#9BAA8D]"],
+html[data-st-pet-theme="memorial"] [class~="ring-[#D3C9DC]"],
+html[data-st-pet-theme="memorial"] [class~="outline-[#526447]"],
+html[data-st-pet-theme="memorial"] [class~="accent-[#526447]"],
+html[data-st-pet-theme="memorial"] [class~="decoration-[#9BAA8D]"] {
+  --tw-ring-color: #82738e !important;
+  outline-color: #82738e !important;
+  accent-color: #82738e !important;
+  text-decoration-color: #82738e !important;
+}
+
+html[data-st-pet-theme="memorial"] [class~="focus:border-[#526447]"]:focus,
+html[data-st-pet-theme="memorial"] [class~="focus:ring-[#526447]"]:focus {
+  border-color: #82738e !important;
+  --tw-ring-color: #82738e !important;
+}
+
+html[data-st-pet-theme="memorial"] [stroke="#526447"] {
+  stroke: #82738e !important;
+}
+
+html[data-st-pet-theme="memorial"] [fill="#526447"] {
+  fill: #82738e !important;
+}
+
+html[data-st-pet-theme="memorial"] .st-tabbar .st-tab {
+  color: #53465d;
+}
+
+html[data-st-pet-theme="memorial"] .st-tabbar .st-tab[aria-current="page"],
+html[data-st-pet-theme="memorial"] .st-tabbar .st-tab:has([data-link-pending]) {
+  background-color: #82738e !important;
+  color: #fff !important;
 }

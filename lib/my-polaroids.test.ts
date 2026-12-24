@@ -5,6 +5,7 @@ import test from "node:test";
 const route = readFileSync("app/api/my-polaroids/route.ts", "utf8");
 const exporter = readFileSync("lib/seasonal-polaroid-export.ts", "utf8");
 const page = readFileSync("components/my-polaroids-page.tsx", "utf8");
+const saved = readFileSync("components/saved-polaroid.tsx", "utf8");
 const frame = readFileSync("components/seasonal-polaroid-frame.tsx", "utf8");
 const client = readFileSync("lib/my-polaroids-client.ts", "utf8");
 const choose = readFileSync("components/mode-choice.tsx", "utf8");
@@ -24,11 +25,11 @@ test("My Polaroids list is authenticated and filtered by the verified Supabase u
 test("gallery images reuse the authenticated private result endpoint", () => {
   assert.match(client, /account-result\/seasonal-polaroid\?resultId=/);
   assert.match(page, /fetchMyPolaroids/);
-  assert.match(page, /LetterDownloadGate/);
-  assert.match(page, /purpose="seasonal-polaroid"/);
-  // One export path shared with the result page.
-  assert.match(page, /exportSeasonalPolaroidPng\(frameRef\.current\)/);
-  assert.doesNotMatch(page, /toCanvas/);
+  assert.match(page, /<SavedPolaroid/);
+  assert.match(saved, /myPolaroidImageUrl\(item.resultId, item.source\)/);
+  assert.match(saved, /exportSeasonalPolaroidPng\(frame.current\)/);
+  assert.doesNotMatch(saved, /makeFramedPolaroid|SeasonalPolaroidFrame|memoLines/);
+  assert.doesNotMatch(saved, /toCanvas/);
   assert.match(exporter, /document\.fonts\?\.ready/);
   assert.match(exporter, /image\.decode/);
   assert.match(exporter, /cacheBust: false/);
@@ -37,8 +38,9 @@ test("gallery images reuse the authenticated private result endpoint", () => {
   assert.match(exporter, /SEASONAL_POLAROID_EXPORT_HEIGHT = 1620/);
   assert.match(exporter, /drawImage\(rendered, 0, 0, output\.width, output\.height\)/);
   assert.doesNotMatch(exporter, /toCanvas\(node,\s*\{[\s\S]*?width: 1080/);
-  // Gallery cards use the shared base presentation, so the caption colour matches the result page.
-  assert.match(page, /SEASONAL_POLAROID_FRAME_BASE_CLASS/);
+  // Every saved illustration uses the Screen 19_2 canvas, including older results.
+  assert.match(saved, /<CompositionPrint/);
+  assert.match(saved, /themeTitle=\{scene\}/);
   assert.doesNotMatch(page, /max-w-\[440px\] overflow-hidden bg-\[#F2E8D7\] text-\[#806A56\]/);
   assert.match(frame, /aspect-\[2\/3\]/);
   assert.match(frame, /src=\{layout\.templateSrc\}[^>]*className=\{`absolute inset-0/);
@@ -49,7 +51,7 @@ test("gallery images reuse the authenticated private result endpoint", () => {
 
 test("gallery navigation is additive and does not alter generation actions", () => {
   assert.match(choose, /href=\{polaroidHref\}/);
-  assert.match(result, /href=\{withBack\(petId \? `\/my-polaroids\?petId=/);
+  assert.match(result, /href=\{archive\?\.href \?\? withBack\(petId \? `\/my-polaroids\?petId=/);
   assert.match(result, /\/my-polaroids"\)\}/);
   assert.match(result, /onClick=\{onRegenerate\}/);
   assert.match(result, /onClick=\{onDownload\}/);
@@ -58,7 +60,7 @@ test("gallery navigation is additive and does not alter generation actions", () 
 test("gallery exposes persisted occasion labels separately from the decorative frame", () => {
   assert.match(route, /generation_metadata/);
   assert.match(route, /occasionId: persistedPolaroidOccasionId\(row\.generation_metadata, row\.theme_id\)/);
-  assert.match(page, /polaroidOccasionItem\(item\.occasionId\)/);
+  assert.match(saved, /polaroidOccasionItem\(item\.occasionId\)/);
   assert.match(client, /occasionId: string \| null/);
 });
 

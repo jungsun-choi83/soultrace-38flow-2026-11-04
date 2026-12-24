@@ -12,13 +12,18 @@ import type { LetterMode } from "@/lib/letter-mode";
 import { createSupabaseAuthServerClient } from "@/lib/supabase-auth-server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { cookies } from "next/headers";
+import { isUuid } from "@/lib/pet-first-archive";
+import { readLetterArchiveStates } from "@/lib/letter-archive-state";
+import { createResultSaveProof, resultSaveSecret } from "@/lib/result-save-proof";
+import { loadMemoriesPets } from "@/lib/pet-first-archive-data";
 
 export type PersistentLetterResult = {
   mode: LetterMode;
   result: GeneratedResult;
+  avatarUrl?: string | null;
 };
 
-export async function loadPersistentLetterResult(): Promise<PersistentLetterResult | null> {
+export async function loadPersistentLetterResult(letterId?: string): Promise<PersistentLetterResult | null> {
   const supabase = await createSupabaseAuthServerClient();
   if (!supabase) return null;
 
@@ -27,14 +32,14 @@ export async function loadPersistentLetterResult(): Promise<PersistentLetterResu
 
   const cookieStore = await cookies();
   const submissionId = cookieStore.get(ACTIVE_SUBMISSION_COOKIE)?.value;
-  if (!submissionId) return null;
+  if (letterId === undefined ? !submissionId : !isUuid(letterId)) return null;
 
   const { data: submission, error } = await supabase
     .from("soul_trace_submissions")
     .select(
       "submission_id, pet_id, letter_id, generated_letter, letter_title, letter_ending_phrase, letter_mode, personality_type, generation_locale, hero_image_url, hero_image_ref, created_at",
     )
-    .eq("submission_id", submissionId)
+    .eq(letterId ? "letter_id" : "submission_id", letterId ?? submissionId!)
     .eq("owner_user_id", userData.user.id)
     .maybeSingle();
   if (error || !submission) return null;
@@ -76,6 +81,8 @@ export async function loadPersistentLetterResult(): Promise<PersistentLetterResu
 
   return {
     mode,
+    avatarUrl: letterId ? (await loadMemoriesPets(supabase, userData.user.id))
+      ?.find(item => item.petId === submission.pet_id)?.avatarUrl : null,
     result: {
       personalityType: submission.personality_type,
       personalitySummary: "",
@@ -87,8 +94,15 @@ export async function loadPersistentLetterResult(): Promise<PersistentLetterResu
       savedPetName: pet.pet_name,
       createdAt: typeof submission.created_at === "string" ? submission.created_at : null,
       letterId: submission.letter_id,
+      petId: submission.pet_id,
+      saveProof: letterId ? createResultSaveProof("letter", submission.letter_id, resultSaveSecret()) : null,
       persistenceFailed: false,
       generationLocale,
     },
   };
+}
+
+export async function loadLetterArchiveState(letterId: string) {
+  const [state] = await readLetterArchiveStates([letterId]);
+  return { tone: state?.letter_tone ?? null, archived: !state?.letter_tone || Boolean(state.letter_archived_at) };
 }

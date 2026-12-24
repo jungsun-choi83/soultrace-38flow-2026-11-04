@@ -31,6 +31,7 @@ export type HomePet = {
   lifeStatus: LifeStatus;
   species: string | null;
   birthday: string | null;
+  adoptedOn?: string | null;
   createdAt: string;
   entryDays: string[];
   letterCount: number;
@@ -80,6 +81,7 @@ export type HomeRecent = {
   happenedOn: string | null;
   createdAt: string;
   imageUrl: string | null;
+  imageAssetId?: string | null;
   favorite: boolean;
 };
 
@@ -92,28 +94,33 @@ type EntryRow = {
   happened_on: string | null;
   created_at: string;
   favorite?: boolean | null;
-  pet_timeline_assets: { storage_bucket: string; storage_path: string; content_type: string; asset_order: number }[] | null;
+  pet_timeline_assets: { asset_id: string; storage_bucket: string; storage_path: string; content_type: string; asset_order: number }[] | null;
 };
 
 async function loadOwnedPetRows(supabase: AuthClient, userId: string) {
   const petsFull = await supabase
     .from("soul_trace_pets")
-    .select("pet_id, pet_name, life_status, species, birthday, created_at")
+    .select("pet_id, pet_name, life_status, species, birthday, adopted_on, created_at")
     .eq("owner_user_id", userId)
     .order("created_at", { ascending: false });
   if (!petsFull.error || petsFull.error.code !== "42703") return petsFull;
   const withoutBirthday = await supabase
     .from("soul_trace_pets")
-    .select("pet_id, pet_name, life_status, species, created_at")
+    .select("pet_id, pet_name, life_status, species, adopted_on, created_at")
     .eq("owner_user_id", userId)
     .order("created_at", { ascending: false });
-  return !withoutBirthday.error || withoutBirthday.error.code !== "42703"
-    ? withoutBirthday
-    : await supabase
-      .from("soul_trace_pets")
-      .select("pet_id, pet_name, created_at")
-      .eq("owner_user_id", userId)
-      .order("created_at", { ascending: false });
+  if (!withoutBirthday.error || withoutBirthday.error.code !== "42703") return withoutBirthday;
+  const base = await supabase
+    .from("soul_trace_pets")
+    .select("pet_id, pet_name, life_status, species, birthday, created_at")
+    .eq("owner_user_id", userId)
+    .order("created_at", { ascending: false });
+  if (!base.error || base.error.code !== "42703") return base;
+  return await supabase
+    .from("soul_trace_pets")
+    .select("pet_id, pet_name, created_at")
+    .eq("owner_user_id", userId)
+    .order("created_at", { ascending: false });
 }
 
 type TimelineAssetRow = NonNullable<EntryRow["pet_timeline_assets"]>[number];
@@ -163,7 +170,7 @@ export async function loadMemoriesPets(supabase: AuthClient, userId: string, opt
   const petsResult = await loadPetRowsFor(supabase, userId, options);
   const avatarEntries = supabase
     .from("pet_timeline_entries")
-    .select("pet_id, pet_timeline_assets(storage_bucket, storage_path, content_type, asset_order)");
+    .select("pet_id, pet_timeline_assets(asset_id, storage_bucket, storage_path, content_type, asset_order)");
   const entriesResult = timelineRelationMissing || petsResult.error
     ? { data: [] as Pick<EntryRow, "pet_id" | "pet_timeline_assets">[], error: null }
     : await (petsResult.sharedCount
@@ -218,7 +225,7 @@ export async function loadPetHome(supabase: AuthClient, userId: string, options?
       .eq("owner_user_id", userId),
     timelineRelationMissing
       ? Promise.resolve({ data: [] as EntryRow[], error: null })
-      : timelineFor("entry_id, pet_id, kind, title, story, happened_on, created_at, favorite, pet_timeline_assets(storage_bucket, storage_path, content_type, asset_order)"),
+      : timelineFor("entry_id, pet_id, kind, title, story, happened_on, created_at, favorite, pet_timeline_assets(asset_id, storage_bucket, storage_path, content_type, asset_order)"),
     supabase
       .from("seasonal_polaroid_results")
       .select("result_id, pet_id, pet_name, created_at")
@@ -227,7 +234,7 @@ export async function loadPetHome(supabase: AuthClient, userId: string, options?
       .limit(100),
   ]);
   const entriesResultResolved = entriesResult.error?.code === "42703" && !timelineRelationMissing
-    ? await timelineFor("entry_id, pet_id, kind, title, story, happened_on, created_at, pet_timeline_assets(storage_bucket, storage_path, content_type, asset_order)")
+    ? await timelineFor("entry_id, pet_id, kind, title, story, happened_on, created_at, pet_timeline_assets(asset_id, storage_bucket, storage_path, content_type, asset_order)")
     : entriesResult;
 
   noteTimelineAvailability(entriesResultResolved.error?.code);
@@ -281,6 +288,7 @@ export async function loadPetHome(supabase: AuthClient, userId: string, options?
     lifeStatus: ((pet as { life_status?: LifeStatus }).life_status ?? "unspecified") as LifeStatus,
     species: (pet as { species?: string | null }).species ?? null,
     birthday: (pet as { birthday?: string | null }).birthday ?? null,
+    adoptedOn: (pet as { adopted_on?: string | null }).adopted_on ?? null,
     createdAt: pet.created_at,
     entryDays: entries
       .filter((entry) => entry.pet_id === pet.pet_id)
@@ -301,6 +309,7 @@ export async function loadPetHome(supabase: AuthClient, userId: string, options?
     happenedOn: entry.happened_on,
     createdAt: entry.created_at,
     imageUrl: displayUrl(recentImages[index]),
+    imageAssetId: recentImages[index]?.asset_id ?? null,
     favorite: Boolean(entry.favorite),
   }));
   if (polaroidResult.error && !isMissingRelationError(polaroidResult.error.code) && polaroidResult.error.code !== "42703" && polaroidResult.error.code !== "PGRST204") {
@@ -320,6 +329,7 @@ export async function loadPetHome(supabase: AuthClient, userId: string, options?
       happenedOn: seoulToday(created),
       createdAt: row.created_at,
       imageUrl: `/api/account-result/seasonal-polaroid?resultId=${encodeURIComponent(row.result_id)}`,
+      imageAssetId: null,
       favorite: false,
     }];
   });
@@ -329,41 +339,69 @@ export async function loadPetHome(supabase: AuthClient, userId: string, options?
 
 export async function loadPetProfile(supabase: AuthClient, userId: string, petId: string) {
   const [petResult, lettersResult] = await Promise.all([
-    supabase
-      .from("soul_trace_pets")
-      .select("pet_id, pet_name, life_status, species, birthday, adopted_on, traits")
-      .eq("pet_id", petId)
-      .eq("owner_user_id", userId)
-      .maybeSingle(),
+    (async () => {
+      // Optional profile columns can be deployed independently. Retry narrower
+      // projections while retaining life_status for the Screen 35 branch.
+      const projections = [
+        "pet_id, pet_name, life_status, species, birthday, adopted_on, traits, walking_habits, special_behaviors, family_stories",
+        "pet_id, pet_name, life_status, species, birthday, adopted_on, traits",
+        "pet_id, pet_name, life_status, species, birthday, adopted_on",
+        "pet_id, pet_name, life_status, species, traits",
+        "pet_id, pet_name, life_status, species",
+        "pet_id, pet_name, life_status",
+        "pet_id, pet_name, created_at",
+      ];
+      let lastError: { code?: string } | null = null;
+      for (const columns of projections) {
+        const result = await supabase
+          .from("soul_trace_pets")
+          .select(columns)
+          .eq("pet_id", petId)
+          .eq("owner_user_id", userId)
+          .maybeSingle();
+        if (!result.error) return { data: result.data as Record<string, unknown> | null, error: null };
+        lastError = result.error;
+        if (result.error.code !== "42703") return { data: null, error: result.error };
+      }
+      return { data: null, error: lastError };
+    })(),
     supabase
       .from("soul_trace_submissions")
       .select("submission_id", { count: "exact", head: true })
       .eq("pet_id", petId)
       .eq("owner_user_id", userId),
   ]);
-  const pet = !petResult.error || petResult.error.code !== "42703"
-    ? petResult
-    : await supabase
-      .from("soul_trace_pets")
-      .select("pet_id, pet_name, created_at")
-      .eq("pet_id", petId)
-      .eq("owner_user_id", userId)
-      .maybeSingle();
+  const pet = petResult;
   if (pet.error) {
     console.error("[pet-first] profile load failed", { code: pet.error.code });
     return { status: "unavailable" as const };
   }
   if (!pet.data || pet.data.pet_id !== petId) return { status: "not_found" as const };
+  const row = pet.data as {
+    pet_id: string;
+    pet_name: string;
+    life_status?: LifeStatus | null;
+    species?: string | null;
+    birthday?: string | null;
+    adopted_on?: string | null;
+    traits?: string | null;
+    walking_habits?: string | null;
+    special_behaviors?: string | null;
+    family_stories?: string | null;
+  };
   return {
     status: "ok" as const,
     profile: {
-      petId: pet.data.pet_id,
-      petName: pet.data.pet_name,
-      lifeStatus: ((pet.data as { life_status?: LifeStatus }).life_status ?? "unspecified") as LifeStatus,
-      species: (pet.data as { species?: string | null }).species ?? null,
-      birthday: (pet.data as { birthday?: string | null }).birthday ?? null,
-      adoptedOn: (pet.data as { adopted_on?: string | null }).adopted_on ?? null,
-      traits: (pet.data as { traits?: string | null }).traits ?? null,
+      petId: row.pet_id,
+      petName: row.pet_name,
+      lifeStatus: row.life_status ?? "unspecified",
+      species: row.species ?? null,
+      birthday: row.birthday ?? null,
+      adoptedOn: row.adopted_on ?? null,
+      traits: row.traits ?? null,
+      walkingHabits: row.walking_habits ?? null,
+      specialBehaviors: row.special_behaviors ?? null,
+      familyStories: row.family_stories ?? null,
       letterCount: lettersResult.error ? 0 : lettersResult.count ?? 0,
       access: "owner" as PetRole,
     },
@@ -398,6 +436,9 @@ export async function loadAccessiblePetProfile(supabase: AuthClient, userId: str
       birthday: shared.data.birthday ?? null,
       adoptedOn: shared.data.adopted_on ?? null,
       traits: shared.data.traits ?? null,
+      walkingHabits: shared.data.walking_habits ?? null,
+      specialBehaviors: shared.data.special_behaviors ?? null,
+      familyStories: shared.data.family_stories ?? null,
       letterCount: 0,
       access: "family" as PetRole,
     },
@@ -417,6 +458,9 @@ export function guestPreviewProfile(lifeStatus: LifeStatus = "living"): PetProfi
     birthday: null,
     adoptedOn: null,
     traits: null,
+    walkingHabits: null,
+    specialBehaviors: null,
+    familyStories: null,
     letterCount: 0,
     access: "owner",
   };

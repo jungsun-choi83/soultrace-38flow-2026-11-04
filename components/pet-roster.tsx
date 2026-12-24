@@ -1,121 +1,55 @@
-"use client";
+﻿"use client";
 
+import Link from "next/link";
 import { useLocale } from "@/components/locale-provider";
 import { statusLabel, storyTabProps } from "@/components/pet-first-home";
 import { storyHomeHref } from "@/lib/story-tabs";
 import { useWithBack } from "@/components/storybook/story-back";
-import { StatusPill, StoryBrandHeader } from "@/components/storybook/story-chrome";
-import { StoryScene } from "@/components/storybook/story-scene";
+import { BackFromUrlLink } from "@/components/storybook/story-back";
+import { StatusPill } from "@/components/storybook/story-chrome";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
-import { letterPathForLifeStatus } from "@/lib/pet-first-archive";
 import { splitCurrentAndUnclassifiedPets } from "@/lib/pet-review";
 import type { HomePet } from "@/lib/pet-first-archive-data";
 import { petFirstCopy } from "@/lib/storybook-copy";
 import { FAMILY_COPY, settingsPagePath } from "@/lib/pet-family";
-import { POSE_ART } from "@/lib/pose-art";
-import Link from "next/link";
 
-export function PetRoster({ pets, activePetId = null }: { pets: HomePet[]; activePetId?: string | null }) {
+export function PetRoster({ pets, activePetId = null, manageMode = false }: { pets: HomePet[]; activePetId?: string | null; manageMode?: boolean; manageBack?: string | null }) {
   const { lang } = useLocale();
+  const ko = lang !== "en";
   const copy = petFirstCopy(lang);
-  const family = FAMILY_COPY[lang === "en" ? "en" : "ko"];
+  const family = FAMILY_COPY[ko ? "ko" : "en"];
+  const withBack = useWithBack();
   const split = splitCurrentAndUnclassifiedPets(pets);
-  // Status review is the owner's: a shared pet without a status is listed as it
-  // is and never counted in the review prompt.
   const unclassified = split.unclassified.filter((pet) => pet.access !== "family");
   const current = [...split.current, ...split.unclassified.filter((pet) => pet.access === "family")];
   const active = current.find((pet) => pet.petId === activePetId) ?? current[0] ?? null;
-  const activeShared = active?.access === "family";
-  const contextPetId = active?.petId ?? null;
-  const manageHref = contextPetId ? `/my/pets?pet=${encodeURIComponent(contextPetId)}` : "/my/pets";
-  const addHref = `/my/pets/new?${new URLSearchParams({ continueTo: manageHref }).toString()}`;
-  const withBack = useWithBack();
+  const petId = active?.petId ?? null;
+  const profileHref = petId ? `/my/pets/${encodeURIComponent(petId)}?pet=${encodeURIComponent(petId)}` : "/my/pets";
+  const addHref = `/my/pets/new?${new URLSearchParams({ continueTo: petId ? `/my/pets?pet=${encodeURIComponent(petId)}` : "/my/pets" }).toString()}`;
 
-  return (
-    <div className={`st-paper st-grain st-body flex min-h-[100svh] flex-col overflow-x-clip ${lang === "ko" ? "break-keep" : ""}`}>
-      <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 pt-5 sm:pt-8">
-        <StoryBrandHeader backHref={storyHomeHref(contextPetId, true, active?.lifeStatus ?? null)} homeHref={storyHomeHref(contextPetId, true, active?.lifeStatus ?? null)} settingsHref={settingsPagePath(contextPetId)} settingsLabel={copy.settingsTitle} />
-        <h1 className="st-headline mt-4 text-[1.7rem] leading-snug text-[#1e4d3a]">{copy.myPets}</h1>
-
-        {!pets.length ? (
-          <section className="st-card mt-6 px-5 py-6">
-            <StoryScene scene="portrait" className="rounded-[15px]" />
-            <p className="mt-4 text-sm text-[color:var(--st-text-soft)]">{copy.emptyPets}</p>
-            <Link href={addHref} className="st-btn st-btn-forest mt-5 w-full">{copy.createPet}</Link>
-          </section>
-        ) : (
-          <>
-            <p className="mt-6 text-sm text-[color:var(--st-text-soft)]">{copy.petsList}</p>
-            <ul className="mt-3 grid gap-2">
-              {pets.map((pet) => {
-                const selected = pet.petId === contextPetId;
-                const profileHref = `/my/pets/${encodeURIComponent(pet.petId)}?pet=${encodeURIComponent(pet.petId)}`;
-                return (
-                  <li key={pet.petId}>
-                    <Link href={withBack(profileHref)} aria-current={selected ? "page" : undefined} className="st-card flex min-h-16 items-center gap-3 px-4 py-3">
-                      {pet.avatarUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={pet.avatarUrl} alt="" className="size-14 rounded-full object-cover" />
-                      ) : (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={POSE_ART.shibaSpring} alt="" className="size-14 rounded-full bg-[#f6ebe3] object-contain object-center" />
-                      )}
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-medium">{pet.petName}</span>
-                        <StatusPill tone={pet.lifeStatus === "living" ? "living" : "quiet"}>{statusLabel(copy, pet.lifeStatus)}</StatusPill>
-                        {pet.access === "family" ? <> <StatusPill tone="quiet">{family.shared}</StatusPill></> : null}
-                      </span>
-                      <span aria-hidden="true" className="text-[#cbb58e]">›</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-
-            {unclassified.length > 0 ? (
-              <Link href={withBack("/my/pets/review")} className="st-card mt-4 block px-5 py-4" data-testid="pet-roster-review-link">
-                <p className="font-medium">{lang === "en" ? "Review profiles without a status" : "상태 확인이 필요한 프로필"}</p>
-                <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">
-                  {lang === "en"
-                    ? `${unclassified.length} existing profile${unclassified.length === 1 ? "" : "s"} need review. Their IDs and saved records stay linked.`
-                    : `기존 프로필 ${unclassified.length}개를 확인해 주세요. Pet ID와 저장된 기록은 그대로 연결됩니다.`}
-                </p>
-              </Link>
-            ) : null}
-
-            <Link href={addHref} className="st-btn st-btn-forest mt-5 w-full">{copy.addAnother}</Link>
-
-            {active && activeShared ? (
-              // A shared pet: its space only. Letters, Polaroids, Beam scenes and the
-              // collar stay with the owner; walks are under the Home's Activity card.
-              <nav className="mt-5 grid gap-3">
-                <RosterLink href={withBack(`/my/pets/${encodeURIComponent(active.petId)}?pet=${encodeURIComponent(active.petId)}`)} title={copy.timelineCardTitle} body={copy.timelineCardBody} />
-                <RosterLink href={withBack(settingsPagePath(active.petId))} title={copy.settingsTitle} body={copy.settingsBody} />
-              </nav>
-            ) : active ? (
-              <nav className="mt-5 grid gap-3">
-                <RosterLink href={withBack(`/my/pets/${encodeURIComponent(active.petId)}?pet=${encodeURIComponent(active.petId)}`)} title={copy.timelineCardTitle} body={copy.timelineCardBody} />
-                <RosterLink href={withBack(letterPathForLifeStatus(active.lifeStatus, active.petId))} title={copy.quickLetter} body={copy.letterCardBody} />
-                <RosterLink href={withBack(`/polaroid?petId=${encodeURIComponent(active.petId)}`)} title={copy.quickPolaroid} body={copy.polaroidCardBody} />
-                <RosterLink href={withBack(`/beam-scene?pet=${encodeURIComponent(active.petId)}`)} title={copy.makeBeamScene} body={copy.beamSceneBody} />
-                {active.lifeStatus === "living" ? <RosterLink href={withBack(`/my/device?pet=${encodeURIComponent(active.petId)}`)} title={copy.collarCardTitle} body={copy.collarCardBody} /> : null}
-                {active.lifeStatus === "memorial" ? <RosterLink href={withBack(`/memorial-space?pet=${encodeURIComponent(active.petId)}`)} title={copy.openMemorialSpace} body={copy.memorialSpaceBody} /> : null}
-                <RosterLink href={withBack(settingsPagePath(active.petId))} title={copy.settingsTitle} body={copy.settingsBody} />
-              </nav>
-            ) : null}
-          </>
-        )}
-      </main>
-      <StoryTabbar current="pet" {...storyTabProps(copy, contextPetId, true, active?.lifeStatus ?? null)} />
-    </div>
-  );
+  // An empty `pet` would be dropped by the page together with `manage`.
+  const manageHref = `/my/pets?${new URLSearchParams({ ...(petId ? { pet: petId } : {}), manage: "1" }).toString()}`;
+  if (manageMode) return <div className={`st-paper st-body flex min-h-[100svh] flex-col !bg-[#F8F5EE] !bg-none text-[#2F352D] ${ko ? "break-keep" : ""}`}><header className="mx-auto flex w-full max-w-md items-center justify-between px-4 py-3"><BackFromUrlLink fallback={`/my/pets${petId ? `?pet=${encodeURIComponent(petId)}` : ""}`} ariaLabel={ko ? "닫기" : "Close"} className="inline-flex size-10 items-center justify-center text-2xl">×</BackFromUrlLink><h1 className="st-headline text-lg">{ko ? "함께하는 아이 선택" : "Choose a Pet"}</h1><span className="size-10"/></header><main className="mx-auto grid w-full max-w-md flex-1 content-center gap-3 px-4 py-4">{pets.map((pet) => { const selected = pet.petId === petId; const home = storyHomeHref(pet.petId, true, pet.lifeStatus); const memorial = pet.lifeStatus === "memorial"; const status = statusLabel(copy, pet.lifeStatus); return <div key={pet.petId} className={`flex items-center gap-3 rounded-xl border-2 p-3 ${selected ? "border-[#526447] bg-white" : memorial ? "border-[#D9D1E8] bg-[#F3F0F8]" : "border-[#E5DFD3] bg-white"}`}><Link href={withBack(home)} className="flex min-w-0 flex-1 items-center gap-3">{pet.avatarUrl ? <img src={pet.avatarUrl} alt="" className="size-14 shrink-0 rounded-full border border-[#E5DFD3] object-cover"/> : <span className="size-14 shrink-0 rounded-full bg-[#EEE9DF]"/>}<span className="min-w-0"><span className="flex flex-wrap items-center gap-1.5"><span className="font-semibold">{pet.petName}</span><span className={`rounded-full px-2 py-0.5 text-[11px] ${memorial ? "border border-[#D9D1E8] bg-white text-[#71618D]" : "bg-[#EEF1E8] text-[#526447]"}`}>{status}</span></span><span className="mt-0.5 block truncate text-xs text-[#77786F]">{pet.species || ""}</span></span></Link><div className="flex shrink-0 items-center gap-1">{pet.access !== "family" ? <Link href={withBack(`/my/pets/${encodeURIComponent(pet.petId)}/edit?pet=${encodeURIComponent(pet.petId)}`)} className="rounded-full bg-[#F3EFE6] px-2.5 py-1.5 text-xs">{ko ? "수정" : "Edit"}</Link> : <span className="text-xs text-[#77786F]">{family.shared}</span>}{selected ? <span className="text-[#526447]">●</span> : <span className="text-[#77786F]">›</span>}</div></div>; })}{unclassified.length ? <Link href={withBack("/my/pets/review")} className="rounded-xl border border-[#E5DFD3] bg-white p-3 text-sm">{ko ? `상태 확인이 필요한 프로필 ${unclassified.length}개` : `${unclassified.length} profiles need status review`}</Link> : null}</main><footer className="mx-auto w-full max-w-md px-4 pb-5">{pets.some((pet) => pet.access !== "family") ? <Link href={withBack(addHref)} className="block rounded-full bg-[#526447] px-4 py-3.5 text-center text-sm font-semibold text-white">＋ {copy.addAnother}</Link> : null}</footer></div>;
+  return <div className={`st-paper st-body flex min-h-[100svh] flex-col !bg-[#F8F5EE] !bg-none text-[#2F352D] ${ko ? "break-keep" : ""}`}>
+    <header className="sticky top-0 z-20 border-b border-[#E5DFD3] bg-[#F8F5EE]/95 px-4 py-3 backdrop-blur"><div className="mx-auto flex max-w-md items-center justify-between"><h1 className="st-headline text-xl">{ko ? "내 아이" : "My Pet"}</h1><Link href={withBack(manageHref)} className="text-xs font-semibold text-[#526447] underline decoration-[#9BAA8D] underline-offset-2">{ko ? "전환 · 관리" : "Switch · Manage"}</Link></div></header>
+    <main className="mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pb-8 pt-4">
+      {!active ? <><section className="rounded-xl border border-[#E5DFD3] bg-white p-5">{unclassified.length > 0 ? <Link href={withBack("/my/pets/review")} className="block text-sm font-semibold text-[#526447] underline decoration-[#9BAA8D] underline-offset-2">{ko ? `상태 확인이 필요한 프로필 ${unclassified.length}개` : `${unclassified.length} ${unclassified.length === 1 ? "profile needs" : "profiles need"} status review`}</Link> : <p className="text-sm text-[#5E6058]">{copy.emptyPets}</p>}<Link href={withBack(addHref)} className="mt-4 block rounded-full bg-[#526447] px-4 py-3 text-center text-sm font-semibold text-white">{unclassified.length > 0 ? copy.addAnother : copy.createPet}</Link></section>
+        <section className="grid gap-2"><h2 className="px-1 text-xs font-medium text-[#77786F]">{ko ? "계정 및 설정" : "Account & Settings"}</h2><Link href={withBack(settingsPagePath(null))} className="flex items-center justify-between rounded-xl border border-[#E5DFD3] bg-white px-4 py-3 text-sm"><span>{ko ? "계정 · 언어 · 개인정보" : "Account · Language · Privacy"}</span><span>›</span></Link></section></> : <>
+        <section className="grid gap-2"><h2 className="px-1 text-xs font-medium text-[#77786F]">{ko ? "우리 아이 정보" : "Pet Information"}</h2><div className="overflow-hidden rounded-xl border border-[#E5DFD3] bg-white"><div className="flex items-center gap-3 p-4">{active.avatarUrl ? <img src={active.avatarUrl} alt={active.petName} className="size-14 shrink-0 rounded-full border border-[#E5DFD3] object-cover"/> : <div aria-hidden="true" className="size-14 shrink-0 rounded-full bg-[#F3EFE6]"/>}<div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{active.petName}</h3><StatusPill tone={active.lifeStatus === "living" ? "living" : "quiet"}>{statusLabel(copy, active.lifeStatus)}</StatusPill>{active.access === "family" ? <StatusPill tone="quiet">{family.shared}</StatusPill> : null}</div><p className="mt-1 text-xs text-[#77786F]">{[active.species, active.adoptedOn].filter(Boolean).join(" · ") || (ko ? "프로필 정보가 아직 없어요" : "No additional profile details")}</p></div>{active.access !== "family" ? <Link href={withBack(`/my/pets/${encodeURIComponent(active.petId)}/edit?pet=${encodeURIComponent(active.petId)}`)} className="shrink-0 text-xs font-semibold text-[#526447] underline decoration-[#9BAA8D] underline-offset-2">{ko ? "프로필 수정" : "Edit Profile"}</Link> : null}</div><Link href={withBack(profileHref)} className="flex items-center justify-between border-t border-[#E5DFD3] px-4 py-3"><span><span className="block text-sm">{ko ? "우리 아이 알아가기" : "Get to Know Your Pet"}</span><span className="text-xs text-[#77786F]">{ko ? "성격 · 좋아하는 것 · 특별한 습관" : "Personality · favorites · habits"}</span></span><span className="text-[#77786F]">›</span></Link></div></section>
+        <section className="grid gap-2">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-medium text-[#77786F]">{ko ? "연결된 기기" : "Connected Devices"}</h2>
+            <Link href={withBack(`/my/devices?pet=${encodeURIComponent(active.petId)}`)} className="text-xs font-semibold text-[#526447] underline decoration-[#9BAA8D] underline-offset-2 hover:decoration-[#526447] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#526447]">{ko ? "기기 관리" : "Manage Devices"}</Link>
+          </div>
+          <div className="divide-y divide-[#E5DFD3] overflow-hidden rounded-xl border border-[#E5DFD3] bg-white">
+            {active.lifeStatus !== "memorial" ? <Link href={withBack(`/my/device?pet=${encodeURIComponent(active.petId)}`)} className="flex items-center justify-between px-4 py-3"><span className="flex items-center gap-3"><DeviceIcon kind="collar"/><span><span className="block text-sm font-semibold">SoulTrace Collar</span><span className="text-xs text-[#77786F]">{ko ? "기기 연결 상태 보기" : "View device connection"}</span></span></span><span>›</span></Link> : null}
+            <Link href={withBack(`/beam-scene?pet=${encodeURIComponent(active.petId)}`)} className="flex items-center justify-between px-4 py-3"><span className="flex items-center gap-3"><DeviceIcon kind="beam"/><span><span className="block text-sm font-semibold">Eternal Beam</span><span className="text-xs text-[#77786F]">{ko ? "Beam 장면 관리" : "Manage Beam scenes"}</span></span></span><span>›</span></Link>
+          </div>
+        </section>
+        <section className="grid gap-2"><h2 className="px-1 text-xs font-medium text-[#77786F]">{ko ? "계정 및 설정" : "Account & Settings"}</h2><div className="divide-y divide-[#E5DFD3] overflow-hidden rounded-xl border border-[#E5DFD3] bg-white"><Link href={withBack(`/subscription?pet=${encodeURIComponent(active.petId)}`)} className="flex items-center justify-between px-4 py-3 text-sm"><span>{ko ? "구독 및 이용" : "Subscription & Usage"}</span><span>›</span></Link><Link href={withBack(settingsPagePath(active.petId))} className="flex items-center justify-between px-4 py-3 text-sm"><span>{ko ? "계정 · 언어 · 개인정보" : "Account · Language · Privacy"}</span><span>›</span></Link></div></section>
+      </>}
+    </main><StoryTabbar current="pet" {...storyTabProps(copy, petId, active?.access !== "family", active?.lifeStatus ?? null)} className="border-t border-[#E5DFD3] !bg-white" contentClassName="!max-w-md" />
+  </div>;
 }
 
-function RosterLink({ href, title, body }: { href: string; title: string; body: string }) {
-  return (
-    <Link href={href} className="st-card block px-5 py-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--st-focus)]">
-      <p className="font-medium">{title}</p>
-      <p className="mt-1 text-sm text-[color:var(--st-text-soft)]">{body}</p>
-    </Link>
-  );
-}
+function DeviceIcon({ kind }: { kind: "collar" | "beam" }) { return <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#F3EFE6] text-[#526447]">{kind === "collar" ? <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9 2.5h6l1.2 4H7.8L9 2.5ZM7.8 17.5h8.4L15 21.5H9l-1.2-4Z"/><rect x="6.5" y="6.5" width="11" height="11" rx="3"/><path d="m12 9 .1 3-1.7 1.2"/></svg> : "✧"}</span>; }

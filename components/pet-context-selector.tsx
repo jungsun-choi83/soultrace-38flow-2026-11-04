@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { MouseEvent } from "react";
 import type { LifeStatus } from "@/lib/pet-first-archive";
 import { POSE_ART } from "@/lib/pose-art";
+import { useWithBack } from "@/components/storybook/story-back";
 
 export type PetContextOption = {
   petId: string;
@@ -20,6 +21,8 @@ export function PetContextSelector({
   manageHref,
   hrefFor,
   onNavigate,
+  variant = "standard",
+  emptyLabel,
 }: {
   pets: PetContextOption[];
   selectedPetId: string | null;
@@ -29,9 +32,28 @@ export function PetContextSelector({
   manageHref: string;
   hrefFor: (pet: PetContextOption) => string;
   onNavigate?: (event: MouseEvent<HTMLAnchorElement>, href: string) => void;
+  variant?: "standard" | "header";
+  emptyLabel?: string;
 }) {
+  const withBack = useWithBack();
+  const selectionHref = withBack(`${manageHref}${manageHref.includes("?") ? "&" : "?"}manage=1`);
   const selected = pets.find((pet) => pet.petId === selectedPetId);
+  if (!selected && variant === "header" && emptyLabel && pets.length > 0) {
+    return <Link href={selectionHref} aria-label={emptyLabel} className="flex min-h-10 w-fit max-w-full items-center gap-1.5 rounded-full border border-[#e5dfd3] bg-white py-1 pl-1 pr-2 text-left shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#647b62]">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#f0eee7] text-[#85907e]" aria-hidden="true"><PawIcon /></span>
+          <span className="max-w-[8rem] truncate text-xs font-medium text-[#2f352d]">{emptyLabel}</span>
+          <Chevron />
+    </Link>;
+  }
   if (!selected) return null;
+
+  if (variant === "header") {
+    return <Link href={selectionHref} aria-label={`${selectedLabel}: ${selected.petName}`} className="flex min-h-10 w-fit max-w-full items-center gap-1.5 rounded-full border border-[#e5dfd3] bg-white py-1 pl-1 pr-2 text-left shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#647b62]">
+          <PetFace pet={selected} className="size-6" fallback="paw" />
+          <span className="max-w-[8rem] truncate text-xs font-medium text-[#2f352d]">{selected.petName}</span>
+          <Chevron />
+    </Link>;
+  }
 
   const identity = (
     <>
@@ -72,7 +94,7 @@ export function PetContextSelector({
           );
         })}
         <li className="mt-1 border-t border-[#d9c2b0] pt-1">
-          <Link href={manageHref} onClick={closePetSelector} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-[#55603a] hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#55603a]">{manageLabel}</Link>
+          <Link href={manageHref} onClick={closePetSelector} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-[#55603a] underline decoration-[#9BAA8D] underline-offset-2 hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#55603a]">{manageLabel}</Link>
         </li>
       </ul>
     </details>
@@ -84,13 +106,31 @@ function closePetSelector(event: MouseEvent<HTMLAnchorElement>) {
   if (disclosure) disclosure.open = false;
 }
 
-function PetFace({ pet }: { pet: Pick<PetContextOption, "avatarUrl"> }) {
+function PetFace({ pet, className = "size-9", fallback = "pose" }: { pet: Pick<PetContextOption, "avatarUrl">; className?: string; fallback?: "pose" | "paw" }) {
   return pet.avatarUrl ? (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={pet.avatarUrl} alt="" className="size-9 shrink-0 rounded-full border border-white object-cover" />
+    <img src={pet.avatarUrl} alt="" className={`${className} shrink-0 rounded-full border border-white object-cover`} />
   ) : (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={POSE_ART.shibaSpring} alt="" className="size-9 shrink-0 rounded-full border border-white bg-[#e7f0f4] object-contain" />
+    fallback === "paw" ? (
+      <span className={`${className} flex shrink-0 items-center justify-center rounded-full bg-[#f0eee7] text-[#85907e]`} aria-hidden="true">
+        <PawIcon />
+      </span>
+    ) : (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={POSE_ART.shibaSpring} alt="" className={`${className} shrink-0 rounded-full border border-white bg-[#e7f0f4] object-contain`} />
+    )
+  );
+}
+
+function PawIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="currentColor">
+      <ellipse cx="12" cy="15.5" rx="4.4" ry="3.5" />
+      <ellipse cx="6.7" cy="9" rx="1.7" ry="2.2" />
+      <ellipse cx="10.5" cy="6.8" rx="1.6" ry="2" />
+      <ellipse cx="14.5" cy="6.8" rx="1.6" ry="2" />
+      <ellipse cx="18" cy="9" rx="1.7" ry="2.2" />
+    </svg>
   );
 }
 

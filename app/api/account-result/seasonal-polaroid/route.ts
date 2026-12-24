@@ -40,9 +40,11 @@ function verifiedSeasonalResult(
   if (!image || typeof image !== "object") return null;
   const imageRecord = image as Record<string, unknown>;
   if (imageRecord.kind !== "private-object" || typeof imageRecord.objectKey !== "string" || !isSeasonalPolaroidResultPath(jobId, imageRecord.objectKey)) return null;
-  const memo = normalizeSeasonalPolaroidMemo(job.result.memo);
+  const generation = job.result.generation as { presentation?: unknown } | undefined;
+  const composition = generation?.presentation === "composition-v1";
+  const memo = composition ? null : normalizeSeasonalPolaroidMemo(job.result.memo);
   const pet = job.result.pet;
-  if (!memo || !pet || typeof pet !== "object") return null;
+  if ((!composition && !memo) || !pet || typeof pet !== "object") return null;
   const petRecord = pet as Record<string, unknown>;
   if (typeof petRecord.name !== "string" || typeof petRecord.species !== "string" || typeof petRecord.status !== "string") return null;
   const payload = job.input_payload && typeof job.input_payload === "object" ? job.input_payload : null;
@@ -99,6 +101,14 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
   const db = createSupabaseServerClient();
   if (!db) return genericError(503, "storage_unavailable");
+
+  if (!verified.memo) {
+    // Compositions are written only by the atomic completion RPC.
+    const { data, error } = await db.from("seasonal_polaroid_results")
+      .select("result_id").eq("owner_user_id", user.id).eq("result_id", resultId).eq("job_id", jobId).maybeSingle();
+    if (error || !data) return genericError(503, "storage_unavailable");
+    return NextResponse.json({ status: "already_saved", resultId });
+  }
 
   const { error: ownerError } = await db.from("soul_trace_owners").upsert(
     { user_id: user.id },

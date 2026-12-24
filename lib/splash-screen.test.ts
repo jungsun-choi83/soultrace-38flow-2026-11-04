@@ -60,7 +60,7 @@ test("splash is session-scoped so first entry is not repeated or held", () => {
 
 test("home, letter, polaroid, and archive routes stay in place", () => {
   assert.match(page, /<FreeTrialStart \/>/);
-  assert.match(page, /<HomeEntry>/);
+  assert.doesNotMatch(page, /HomeEntry/);
   assert.match(welcome, /choiceHref/);
   assert.match(welcome, /\/create/);
   assert.match(welcome, /\/dashboard/);

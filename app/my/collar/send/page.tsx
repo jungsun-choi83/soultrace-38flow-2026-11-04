@@ -18,6 +18,9 @@ export default async function CollarSendPage({
   searchParams: Promise<ServerSearchParams>;
 }) {
   if (!isPetFirstArchiveEnabled()) notFound();
-  const pet = await collarStudioPet(await searchParams);
-  return <CollarStudioRoute step="send" pet={pet} />;
+  const params = await searchParams;
+  const pet = await collarStudioPet(params);
+  const rawResult = params.result;
+  const result = Array.isArray(rawResult) ? rawResult[0] : rawResult;
+  return <CollarStudioRoute step="send" pet={pet} result={result ?? null} />;
 }

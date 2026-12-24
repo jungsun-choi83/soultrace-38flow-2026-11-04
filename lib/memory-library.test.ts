@@ -27,11 +27,13 @@ import {
   MOOD_JOURNAL_TITLE,
   NATIVE_PHOTO_SYNC,
   parseMemoryPatch,
+  parseMoodJournalInput,
   parseMoodJournalBody,
   polaroidHrefFromArchive,
   readOptionalMemoryRows,
   signAvailableMemoryAssets,
   splitBeamAssets,
+  validateMoodJournalPhotos,
   type MemoryLibraryItem,
 } from "./memory-library.ts";
 
@@ -201,6 +203,15 @@ test("a Memories photo handoff accepts only the requested owner's pet image", ()
 test("mood journal stays private and beam scenes keep originals apart from derivatives", () => {
   assert.equal(parseMoodJournalBody({ story: "보고 싶다" }).ok, true);
   assert.equal(parseMoodJournalBody({ story: "   " }).ok, false);
+  assert.equal(parseMoodJournalInput({ story: "보고 싶다", mood: "longing", journalDate: "2026-12-01" }).ok, true);
+  assert.equal(parseMoodJournalInput({ story: "hello", mood: "made-up" }).ok, false);
+  assert.equal(parseMoodJournalInput({ story: "hello", journalDate: "2026-02-30" }).ok, false);
+  assert.equal(parseMoodJournalInput({ story: "hello", memoryEntryIds: ["bad-id"] }).ok, false);
+  assert.equal(parseMoodJournalInput({ story: "hello", memoryEntries: [{ entryId: "11111111-1111-4111-8111-111111111111", source: "legacy_photo" }] }).ok, true);
+  assert.equal(parseMoodJournalInput({ story: "hello", memoryEntries: [{ entryId: "11111111-1111-4111-8111-111111111111", source: "other" }] }).ok, false);
+  assert.equal(validateMoodJournalPhotos([{ type: "image/jpeg", size: 1024 }]), true);
+  assert.equal(validateMoodJournalPhotos([{ type: "image/svg+xml", size: 1024 }]), false);
+  assert.equal(validateMoodJournalPhotos([{ type: "image/jpeg", size: 0 }]), false);
   assert.equal(isMoodJournalItem({ kind: "text", title: MOOD_JOURNAL_TITLE }), true);
   const scene = createBeamSceneDraft({ petId: "pet-1", place: "park", originalUrl: "/orig.jpg", derivativeUrl: "/ai.jpg" });
   const dual = beamDualDisplay(scene);

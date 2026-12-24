@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale } from "@/components/locale-provider";
-import { LuHeart, LuPawPrint } from "react-icons/lu";
+import { LuHeart, LuPawPrint } from "@/components/icons";
 import { Reveal } from "./reveal";
 import styles from "./homepage.module.css";
 

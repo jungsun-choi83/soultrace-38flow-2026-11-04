@@ -322,7 +322,9 @@ export const POLAROID_OCCASION_SCENE_EN: Record<string, string> = {
   "christmas-village": "A warm Christmas village path with lit shop windows and decorated trees. Keep the supplied pet as the only subject on the open path. No brand names, no text, and no Polaroid frame.",
   "spring-picnic": "A spring picnic meadow with blossoms, a blanket, and soft daylight. Keep the supplied pet in the open meadow near the picnic clearing, paws off the food. No people, dates, text, or logos.",
   "summer-beach": "A sunny summer beach resort with dry sand, distant waves, and a lighthouse feeling. Keep the supplied pet on dry sand only, out of the water. No people, dates, text, or logos.",
+  "summer-park": "A bright summer park with broad green grass, a curving path, flowering trees, and a shaded bench. Place the supplied pet naturally on the open lawn and keep the park scenery visible. No people, dates, text, or logos.",
   "autumn-walk": "A leaf-strewn autumn path beside a quiet lake and fence. Keep the supplied pet strolling or pausing on the path. No people, dates, text, or logos.",
+  "sunny-window": "A peaceful home interior beside a large sunlit window, with soft golden daylight falling across a comfortable rug and floor. Keep the supplied pet as the only subject, resting naturally by the window. No people, dates, text, or logos.",
   "birthday-room": "A warm birthday party room with soft festive colors and decorations kept safely away from the pet. Keep the supplied pet as the only subject on the open floor. Do not invent people, candles on the pet, age numbers, dates, written text, or memories. No logos.",
   "first-snow-street": "A cozy first-snow street with warm windows and soft snowfall on the path. Keep the supplied pet walking or pausing on the open street. No people, dates, text, or logos.",
   "adoption-day": "A quiet welcome-home keepsake for the pet's first day together, shown through a softly lit doorway or a calm, familiar home interior. Keep the supplied pet as the only subject; do not invent people, another pet, an adoption event, a shelter, paperwork, a date, or any detail not supplied. No text or logos.",
@@ -342,8 +344,14 @@ export function isEverydayPolaroidArtStyle(themeId: string): themeId is Polaroid
   return (EVERYDAY_POLAROID_ART_STYLE_IDS as readonly string[]).includes(themeId);
 }
 
+const FREE_TRIAL_ONLY_OCCASIONS: Record<string, PolaroidOccasionItem> = {
+  "summer-park": { id: "summer-park", titleKo: "여름 공원", titleEn: "Summer Park", hintKo: "여름 햇살과 초록 잔디가 있는 공원", hintEn: "A sunny summer park with open green grass", implemented: true },
+  "sunny-window": { id: "sunny-window", titleKo: "햇살 드는 창가", titleEn: "Sunny Window", hintKo: "햇살이 따뜻하게 비치는 편안한 창가", hintEn: "A cozy window with warm sunlight", implemented: true },
+};
+
 export function polaroidOccasionItem(occasionId: string): PolaroidOccasionItem | undefined {
-  return POLAROID_OCCASION_GROUPS.flatMap((group) => group.items).find((item) => item.id === occasionId);
+  return POLAROID_OCCASION_GROUPS.flatMap((group) => group.items).find((item) => item.id === occasionId)
+    ?? FREE_TRIAL_ONLY_OCCASIONS[occasionId];
 }
 
 const CATALOG_BY_ID = Object.fromEntries(POLAROID_THEME_CATALOG.map((entry) => [entry.id, entry])) as Record<PolaroidThemeId, PolaroidThemeCatalogEntry>;
@@ -405,7 +413,9 @@ export function isPolaroidOccasionAdmitted(
     "christmas-village",
     "spring-picnic",
     "summer-beach",
+    "summer-park",
     "autumn-walk",
+    "sunny-window",
     "birthday-room",
     "first-snow-street",
     "adoption-day",

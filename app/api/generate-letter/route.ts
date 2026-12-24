@@ -1,3 +1,7 @@
+import { parseMemoryLetter } from "@/lib/memory-letter";
+import { letterContent, memoryPersonalityRules, readLetterMemories } from "@/lib/memory-letter-server";
+import { buildMemoryLetterPrompt, finishMemoryLetter } from "@/lib/memory-letter-prompt";
+import { splitPetNotes } from "@/lib/pet-first-archive";
 import en from "@/locales/en.json";
 import ko from "@/locales/ko.json";
 import type { Locale } from "@/lib/i18n";
@@ -39,6 +43,8 @@ import {
 } from "@/lib/survey";
 import { DEFAULT_LETTER_MODE, isLetterMode, type LetterMode } from "@/lib/letter-mode";
 import { createResultSaveProof, resultSaveSecret } from "@/lib/result-save-proof";
+import { canonicalJson } from "@/lib/canonical-json";
+import { claimUnsavedLetter, keepUnsavedLetter, readUnsavedLetter, type UnsavedLetter } from "@/lib/unsaved-letter";
 import {
   isServiceChannelCompatible,
   parseServiceChannel,
@@ -59,6 +65,8 @@ import { buildPetLetterContextBlock, petTypeFromSpecies } from "@/lib/pet-letter
 import { resolvePartnerCode } from "@/lib/partner";
 import {
   acquireAiGeneration,
+  AI_JOB_LEASE_SECONDS,
+  aiGenerationIdempotencyKey,
   attachAiGenerationInput,
   completeAiGeneration,
   failAiGeneration,
@@ -123,6 +131,10 @@ type RequestBody = {
 // Deployment assumption: the Vercel project permits >=240s functions. OpenAI
 // calls are capped at 45s (chat) / 90s (image), with no SDK retries.
 export const maxDuration = 240;
+
+// Reasoning stays off: temperature is only accepted then, and the whole token limit
+// goes to the letter.
+const LETTER_CHAT_MODEL = { model: "gpt-6-luna", reasoning_effort: "none" } as const;
 
 const PET_TYPES: PetType[] = ["dog", "cat", "rabbit", "hamster", "bird", "other"];
 const LETTER_RECIPIENTS: LetterRecipient[] = [
@@ -232,6 +244,24 @@ function logOpenAIStageFailure(stage: string, error: unknown): void {
   });
 }
 
+// Identifiers only: no error messages, which can quote letter text, paths or email.
+function logGenerationFailure(error: unknown): void {
+  const details = (error && typeof error === "object" ? error : {}) as
+    { message?: unknown; name?: unknown; code?: unknown; status?: unknown };
+  const token = (value: unknown) =>
+    typeof value === "number" || (typeof value === "string" && /^[A-Za-z0-9_]{1,64}$/.test(value))
+      ? value
+      : undefined;
+  const reasons = ["memory_read_failed", "photo_read_failed", "photo_unavailable", "invalid_photo"];
+
+  console.error("[generate-letter] request failed", {
+    reason: reasons.find((reason) => reason === details.message),
+    name: token(details.name),
+    code: token(details.code),
+    status: token(details.status),
+  });
+}
+
 /** Vercel/로컬: `1`, `true`, `yes`, `on` 이면 배경 이미지 API를 호출하지 않음 — 비용·대기 시간 대폭 절감 */
 function envSkipsHeroImage(): boolean {
   const v = process.env.SOUL_TRACE_SKIP_HERO_IMAGE?.trim().toLowerCase();
@@ -258,6 +288,7 @@ function friendlyGenerateError(locale: Locale): string {
 function parseLetterCompletion(
   completion: { choices: { message?: { content?: string | null } }[] },
   locale: Locale,
+  finishMemory?: (letter: string, endings: unknown) => { letter: string; endingPhrase: string },
 ): ParsedResponse | NextResponse {
   const content = completion.choices[0]?.message?.content;
   if (!content) {
@@ -266,12 +297,16 @@ function parseLetterCompletion(
       { status: 502 },
     );
   }
-  const parsed = JSON.parse(content) as ParsedResponse & { personalityTags?: unknown };
+  const { endingOptions, ...parsed } = JSON.parse(content) as ParsedResponse & { personalityTags?: unknown; endingOptions?: unknown };
+  if (finishMemory && typeof parsed.letter === "string") {
+    Object.assign(parsed, finishMemory(parsed.letter, endingOptions));
+  }
   if (
     !parsed.personalityType ||
     !parsed.personalitySummary ||
     !parsed.letter ||
-    !isShortEndingPhrase(parsed.endingPhrase ?? "", locale)
+    // A memory letter may end without a closing line when every candidate was rejected.
+    (!(finishMemory && parsed.endingPhrase === "") && !isShortEndingPhrase(parsed.endingPhrase ?? "", locale))
   ) {
     return NextResponse.json(
       {
@@ -295,9 +330,9 @@ async function correctLetterLanguageOnce(
 
   const target = locale === "ko" ? "natural Korean" : "natural English";
   const completion = await openai.chat.completions.create({
-    model: "gpt-4o",
+    ...LETTER_CHAT_MODEL,
     temperature: 0.2,
-    max_tokens: 2200,
+    max_completion_tokens: 2200,
     response_format: { type: "json_object" },
     messages: [
       {
@@ -507,14 +542,22 @@ async function extractPersonalityFields(
   letter: string,
   petName: string,
   promptFormattedAnswers: string,
+  memoryBased = false,
 ): Promise<PersonalityExtractResult> {
   const completion = await openai.chat.completions.create({
-    model: "gpt-4o-mini",
+    ...LETTER_CHAT_MODEL,
     temperature: 0.55,
-    max_tokens: 720,
+    max_completion_tokens: 720,
     response_format: { type: "json_object" },
     messages: [
-      { role: "system", content: personalityExtractionSystem(locale) },
+      {
+        role: "system",
+        content: memoryBased ? [
+          memoryPersonalityRules,
+          locale === "ko" ? "모든 항목은 한국어로 작성한다." : "Write all fields in English.",
+          "Return JSON only with personalityType (a short nickname, no MBTI), personalitySummary (a gentle third-person observation), personalityTags (three short single-word strings).",
+        ].join("\n") : personalityExtractionSystem(locale),
+      },
       {
         role: "user",
         content: [
@@ -524,7 +567,7 @@ async function extractPersonalityFields(
           "[아이 이름 / Companion name]",
           petName,
           "",
-          "[설문 / Survey]",
+          memoryBased ? "[Profile and Journey]" : "[설문 / Survey]",
           promptFormattedAnswers,
         ].join("\n"),
       },
@@ -616,7 +659,7 @@ async function saveProfileAndAnswersOnce(
   mode: LetterMode,
   heroImageUrl: string | null,
   answers: AnswerInput[],
-  options: { includeHeroImage: boolean; includeArchiveFields: boolean; partnerId: string | null; partnerCode: string | null; petId: string | null; serviceChannel: string | null },
+  options: { letterTone?: LetterTonePrefs["mood"]; includeHeroImage: boolean; includeArchiveFields: boolean; partnerId: string | null; partnerCode: string | null; petId: string | null; serviceChannel: string | null },
 ): Promise<SaveProfileResult> {
   const supabase = createSupabaseServerClient();
   if (!supabase) {
@@ -657,9 +700,14 @@ async function saveProfileAndAnswersOnce(
     profileRow.partner_code = options.partnerCode;
   }
 
-  const { error: profileError } = await supabase
-    .from("soul_trace_profiles")
-    .upsert(profileRow, { onConflict: "letter_id" });
+  if (options.letterTone) profileRow.letter_tone = options.letterTone;
+  const upsertProfile = () => supabase.from("soul_trace_profiles").upsert(profileRow, { onConflict: "letter_id" });
+  let { error: profileError } = await upsertProfile();
+  if (options.letterTone && (profileError?.code === "PGRST204" || profileError?.code === "42703") &&
+      profileError.message.includes("letter_tone")) {
+    delete profileRow.letter_tone;
+    ({ error: profileError } = await upsertProfile());
+  }
 
   if (profileError) {
     const msg = profileError.message;
@@ -700,7 +748,7 @@ async function saveProfileAndAnswersOnce(
     answer: item.answer,
   }));
 
-  const { error: answerSaveError } = await supabase.from("soul_trace_answers")
+  const { error: answerSaveError } = answerRows.length === 0 ? { error: null } : await supabase.from("soul_trace_answers")
     .upsert(answerRows, { onConflict: "letter_id,answer_order" });
   if (answerSaveError) {
     const msg = answerSaveError.message;
@@ -773,6 +821,7 @@ async function saveProfileAndAnswers(
   partnerCode: string | null,
   petId: string | null,
   serviceChannel: string | null,
+  letterTone?: LetterTonePrefs["mood"],
 ): Promise<SaveProfileResult> {
   const attempts = petId
     ? [
@@ -804,7 +853,7 @@ async function saveProfileAndAnswers(
       mode,
       heroImageUrl,
       answers,
-      attempts[i]!,
+      { ...attempts[i]!, letterTone },
     );
     if (last.ok) return last;
     if (!last.retryable || i === attempts.length - 1) return last;
@@ -895,8 +944,16 @@ function letterSaveProof(letterId: string | null): string | null {
   return createResultSaveProof("letter", letterId, resultSaveSecret());
 }
 
-function saveFailureResponse(locale: Locale, message: string): NextResponse {
-  return NextResponse.json({ error: message }, { status: 500 });
+/** The cause is already logged; database messages are never sent to the browser. */
+function saveFailureResponse(locale: Locale, letterKept: boolean): NextResponse {
+  const error = letterKept
+    ? locale === "ko"
+      ? "편지는 완성됐지만 아직 저장하지 못했어요. 잠시 후 다시 시도하면 새로 쓰지 않고 저장해 드려요."
+      : "Your letter is finished but could not be saved yet. Try again shortly and we will save it without writing a new one."
+    : locale === "ko"
+      ? "편지를 저장하지 못했어요. 잠시 후 다시 시도해 주세요."
+      : "Your letter could not be saved. Please try again shortly.";
+  return NextResponse.json({ error }, { status: 500 });
 }
 
 function scheduleGoogleSheetsIngest(args: {
@@ -947,7 +1004,15 @@ export async function POST(request: Request) {
     }
   };
   try {
-    const body = (await request.json()) as RequestBody;
+    const raw = await request.json();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    }
+    const memory = raw.version === 2 ? parseMemoryLetter(raw) : null;
+    if (raw.version !== undefined && raw.version !== 1 && !memory) {
+      return NextResponse.json({ error: "invalid_letter_request" }, { status: 400 });
+    }
+    const body: RequestBody = memory ? { ...memory } : raw;
     const locale: Locale = body.locale === "en" ? "en" : "ko";
     const mode: LetterMode = isLetterMode(body.mode) ? body.mode : DEFAULT_LETTER_MODE;
     if (body.privacyConsent !== true) {
@@ -961,6 +1026,13 @@ export async function POST(request: Request) {
       workerToken === process.env.AI_GENERATION_WORKER_SECRET &&
       /^[a-f0-9]{64}$/i.test(workerJobId),
     );
+    if (memory && workerAuthorized) {
+      if (typeof raw.email !== "string" || typeof raw.authenticatedUserId !== "string") {
+        return NextResponse.json({ error: "invalid_worker_input" }, { status: 400 });
+      }
+      body.email = raw.email;
+      body.authenticatedUserId = raw.authenticatedUserId;
+    }
     const authClient = await createSupabaseAuthServerClient();
     const authenticatedUser = authClient ? (await authClient.auth.getUser()).data.user : null;
     const authenticatedEmail = normalizeQuestionnaireEmail(authenticatedUser?.email ?? "");
@@ -1001,7 +1073,7 @@ export async function POST(request: Request) {
     // soul_trace_profiles intentionally stores one row per letter. This read
     // establishes the email ownership namespace without changing older records;
     // the save step creates a fresh letter row after generation succeeds.
-    const { error: ownerLookupError } = await ownershipClient
+    const { data: latestLetters, error: ownerLookupError } = await ownershipClient
       .from("soul_trace_profiles")
       .select("letter_id")
       .eq("user_email", userEmail)
@@ -1014,6 +1086,11 @@ export async function POST(request: Request) {
         { status: 503 },
       );
     }
+    // A tab opened before an update sends no attemptId, so its rewrite would match the
+    // finished job and get the same letter back. The latest saved letter stands in: it
+    // changes once a letter is saved, while repeated clicks before that still share a job.
+    // A worker replays the stored payload, which already holds the value used here.
+    if (memory && !workerAuthorized) memory.attemptId ??= latestLetters?.[0]?.letter_id;
 
     const requestedPetId = typeof body.petId === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.petId)
@@ -1032,7 +1109,13 @@ export async function POST(request: Request) {
       birthday?: string | null;
       adopted_on?: string | null;
       traits?: string | null;
+      walking_habits?: string | null;
+      special_behaviors?: string | null;
+      family_stories?: string | null;
     };
+    // Preference columns are independently deployed. Only the allowlisted
+    // fields below may enter a memory letter, even if new columns appear.
+    const petColumns = memory ? "*" : "pet_id, owner_user_id, pet_name, life_status, species, birthday, adopted_on, traits";
     let selectedPetForLetter: SelectedPetRow | null = null;
     if (requestedPetId) {
       const requestUserId = authenticatedUser?.id ?? (workerAuthorized ? body.authenticatedUserId ?? null : null);
@@ -1041,7 +1124,7 @@ export async function POST(request: Request) {
       if (authenticatedUser && authClient) {
         const result = await authClient
           .from("soul_trace_pets")
-          .select("pet_id, owner_user_id, pet_name, life_status, species, birthday, adopted_on, traits")
+          .select(petColumns)
           .eq("pet_id", requestedPetId)
           .eq("owner_user_id", authenticatedUser.id)
           .maybeSingle();
@@ -1050,7 +1133,7 @@ export async function POST(request: Request) {
       } else if (requestUserId) {
         const result = await ownershipClient
           .from("soul_trace_pets")
-          .select("pet_id, owner_user_id, pet_name, life_status, species, birthday, adopted_on, traits")
+          .select(petColumns)
           .eq("pet_id", requestedPetId)
           .eq("owner_user_id", requestUserId)
           .maybeSingle();
@@ -1062,11 +1145,14 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Could not verify pet ownership." }, { status: 503 });
       }
 
-      const { data: legacyLink, error: legacyLinkError } = await ownershipClient
+      // Several letters can link to one registered pet. An owned pet needs
+      // no legacy fallback, and an existence lookup only needs one match.
+      const { data: legacyLink, error: legacyLinkError } = ownedPet ? { data: null, error: null } : await ownershipClient
         .from("soul_trace_legacy_links")
         .select("pet_id")
         .eq("pet_id", requestedPetId)
         .eq("user_email", userEmail)
+        .limit(1)
         .maybeSingle();
       if (legacyLinkError) {
         logSupabaseFailure("verified legacy pet ownership lookup", legacyLinkError, { userEmail });
@@ -1079,7 +1165,7 @@ export async function POST(request: Request) {
       if (!ownedPet && legacyLink) {
         const petResult = await ownershipClient
           .from("soul_trace_pets")
-          .select("pet_id, owner_user_id, pet_name, life_status, species, birthday, adopted_on, traits")
+          .select(petColumns)
           .eq("pet_id", requestedPetId)
           .maybeSingle();
         if (petResult.error) {
@@ -1137,13 +1223,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: friendlyGenerateError(locale) }, { status: 503 });
     }
 
-    const petProfile = parsePetProfileFromBody(body);
+    const petProfile = memory ? null : parsePetProfileFromBody(body);
     const answers = body.answers ?? [];
-    if (!petProfile) {
+    if (memory && (!selectedPetForLetter?.pet_name.trim() || !body.authenticatedUserId)) {
+      return NextResponse.json({ error: "pet_unavailable" }, { status: 403 });
+    }
+    if (!memory && !petProfile) {
       return err(locale, "profileIncomplete", 400);
     }
     if (
-      (petProfile.letterRecipient === "byName" || petProfile.letterRecipient === "custom") &&
+      petProfile && (petProfile.letterRecipient === "byName" || petProfile.letterRecipient === "custom") &&
       !petProfile.letterRecipientDetail.trim()
     ) {
       return err(locale, "profileIncomplete", 400);
@@ -1167,15 +1256,19 @@ export async function POST(request: Request) {
       }
     }
 
-    const tonePrefs = parseTonePrefs(body);
+    const tonePrefs: LetterTonePrefs | null = memory
+      ? { mood: memory.tone, length: "normal", options: [] }
+      : parseTonePrefs(body);
     if (!tonePrefs) {
       return err(locale, "profileIncomplete", 400);
     }
-    const petName = petProfile.petName;
-    const letterName = letterPetName(petProfile);
-    const preferredScenery = sceneryFallback(locale);
+    const petName = petProfile?.petName ?? selectedPetForLetter!.pet_name.trim();
+    const letterName = petProfile ? letterPetName(petProfile) : petName;
+    const title = petProfile ? generatedLetterTitle(locale, petProfile, mode)
+      : locale === "ko" ? letterName + "의 편지" : "A letter from " + letterName;
+    const preferredScenery = memory ? "" : sceneryFallback(locale);
     const profilePromptBlock = [
-      buildPetProfilePromptBlock(locale, petProfile, mode),
+      petProfile ? buildPetProfilePromptBlock(locale, petProfile, mode) : "",
       buildPetLetterContextBlock(selectedPetForLetter ? {
         petId: selectedPetForLetter.pet_id,
         petName: selectedPetForLetter.pet_name,
@@ -1188,41 +1281,82 @@ export async function POST(request: Request) {
         traits: selectedPetForLetter.traits ?? null,
       } : null, locale),
     ].filter(Boolean).join("\n\n");
-    const tonePromptBlock = buildTonePromptBlock(
+    const tonePromptBlock = memory ? "" : buildTonePromptBlock(
       locale,
       tonePrefs,
       locale === "ko" ? ko : en,
       mode,
     );
 
-    const expectedAnswerCount = memoryQuestionCount(channel, mode) + TONE_STEP_COUNT;
-    if (!Array.isArray(answers) || answers.length !== expectedAnswerCount) {
-      return NextResponse.json(
-        {
-          error: locale === "ko"
-            ? `현재 설문 답변 ${expectedAnswerCount}개가 필요합니다.`
-            : `${expectedAnswerCount} questionnaire answers are required.`,
-        },
-        { status: 400 },
-      );
-    }
-
-    const memoryCount = memoryQuestionCount(channel, mode);
-    const memoryQuestions = activeMemoryQuestions(locale === "ko" ? ko : en, mode, channel);
-    for (let i = 0; i < memoryCount; i++) {
-      if (isMemoryQuestionRequired(memoryQuestions[i]) && !answers[i]?.answer?.trim()) {
+    if (!memory) {
+      const expectedAnswerCount = memoryQuestionCount(channel, mode) + TONE_STEP_COUNT;
+      if (!Array.isArray(answers) || answers.length !== expectedAnswerCount) {
         return NextResponse.json(
           {
             error: locale === "ko"
-              ? "필수 기억 질문에 답해 주세요."
-              : "Please answer every required memory question.",
+              ? `현재 설문 답변 ${expectedAnswerCount}개가 필요합니다.`
+              : `${expectedAnswerCount} questionnaire answers are required.`,
           },
           { status: 400 },
         );
       }
+
+      const memoryCount = memoryQuestionCount(channel, mode);
+      const memoryQuestions = activeMemoryQuestions(locale === "ko" ? ko : en, mode, channel);
+      for (let i = 0; i < memoryCount; i++) {
+        if (isMemoryQuestionRequired(memoryQuestions[i]) && !answers[i]?.answer?.trim()) {
+          return NextResponse.json(
+            {
+              error: locale === "ko"
+                ? "필수 기억 질문에 답해 주세요."
+                : "Please answer every required memory question.",
+            },
+            { status: 400 },
+          );
+        }
+      }
     }
 
-    const promptFormattedAnswers = answers
+    const journey = memory
+      ? await readLetterMemories(ownershipClient, body.authenticatedUserId!, memory, workerAuthorized ? workerJobId : null)
+      : null;
+    if (memory && !journey) {
+      return NextResponse.json({ error: "memory_unavailable" }, { status: 403 });
+    }
+    const memoryFacts = memory && journey ? JSON.stringify({
+      profile: {
+        petName,
+        details: profilePromptBlock || undefined,
+        walkingHabits: selectedPetForLetter?.walking_habits?.trim() || undefined,
+        specialBehaviors: selectedPetForLetter?.special_behaviors?.trim() || undefined,
+        familyStories: selectedPetForLetter?.family_stories?.trim() || undefined,
+      },
+      journey: journey.facts,
+      personalMessage: memory.personalMessage,
+    }) : null;
+    // The leading newline lets a profile with favourites only split correctly.
+    const petNotes = splitPetNotes("\n" + (selectedPetForLetter?.traits?.trim() ?? ""));
+    const memoryPrompt = memory && journey ? buildMemoryLetterPrompt({
+      locale, mode, tone: memory.tone, petName,
+      profile: {
+        species: selectedPetForLetter?.species,
+        personality: petNotes.personality,
+        favorites: petNotes.favorites,
+        walking: selectedPetForLetter?.walking_habits,
+        behaviors: selectedPetForLetter?.special_behaviors,
+        stories: selectedPetForLetter?.family_stories,
+      },
+      memories: journey.facts,
+      message: memory.personalMessage,
+      turn: memory.turn ?? 0,
+      today: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" }),
+      stream: memory.stream,
+    }) : null;
+    const finishMemory = memoryPrompt
+      ? (letter: string, endings: unknown) =>
+          finishMemoryLetter(letter, endings, { locale, petName, turn: memory?.turn ?? 0, plan: memoryPrompt.plan })
+      : undefined;
+    const promptFormattedAnswers = memoryFacts ?? answers
       .map((item, index) => {
         const q = clampPromptField(item.question, PROMPT_Q_MAX);
         const a = clampPromptField(item.answer, PROMPT_A_MAX);
@@ -1230,10 +1364,13 @@ export async function POST(request: Request) {
       })
       .join("\n\n");
     const allowedCrossLanguageText = [
-      petProfile.petName,
-      petProfile.petNickname,
-      petProfile.letterRecipientDetail,
-      ...extractExplicitlyPreservedPhrases(answers.map((item) => item.answer)),
+      petName,
+      petProfile?.petNickname ?? "",
+      petProfile?.letterRecipientDetail ?? "",
+      ...extractExplicitlyPreservedPhrases(memory ? [
+        memory.personalMessage ?? "",
+        ...(journey?.facts.flatMap(f => [f.title ?? "", f.story ?? ""]) ?? []),
+      ] : answers.map((item) => item.answer)),
     ].filter((value) => value.trim().length > 0);
     const generationKey = generationCacheKey(userEmail, mode, locale);
 
@@ -1325,7 +1462,11 @@ export async function POST(request: Request) {
 
     // The hash is derived from the complete logical payload, not a browser flag,
     // so duplicate requests from retries or other tabs converge on one durable job.
-    const aiRequestHash = await sha256Hex(JSON.stringify(body));
+    const queueInput = memory ? {
+      ...memory, email: userEmail, authenticatedUserId: body.authenticatedUserId,
+      contextHash: await sha256Hex(JSON.stringify([memoryFacts, journey?.paths])),
+    } : body;
+    const aiRequestHash = await sha256Hex(canonicalJson(queueInput));
     const workerJob = workerAuthorized ? await readAiGenerationJob(workerJobId) : null;
     const isAuthorizedWorkerJob = Boolean(
       workerJob &&
@@ -1337,6 +1478,89 @@ export async function POST(request: Request) {
     if (workerAuthorized && !isAuthorizedWorkerJob) {
       return NextResponse.json({ error: "Generation not found." }, { status: 404 });
     }
+
+    const workerAvailable = Boolean(process.env.AI_GENERATION_WORKER_SECRET?.trim());
+    const letterJob = {
+      idempotencyKey: await aiGenerationIdempotencyKey("letter", aiRequestHash),
+      requestHash: aiRequestHash,
+    };
+
+    /** Saves a finished letter. If that fails, the letter is kept so only the save is repeated. */
+    const saveFinishedLetter = async (finished: UnsavedLetter): Promise<NextResponse> => {
+      const { heroImageUrl } = finished;
+      const saveResult = await saveProfileAndAnswers(
+        locale,
+        finished.letterId,
+        userEmail,
+        petName,
+        preferredScenery,
+        finished.personalityType,
+        finished.letter,
+        finished.letterStructure,
+        mode,
+        heroImageUrl,
+        answers,
+        partnerId,
+        partnerCode,
+        requestedPetId,
+        channel,
+        memory?.tone,
+      ).catch((): SaveProfileResult => ({
+        ok: false,
+        message: locale === "ko" ? "저장에 실패했습니다." : "Could not save.",
+        retryable: true,
+      }));
+      if (!saveResult.ok) {
+        const kept = await keepUnsavedLetter(ownershipClient, letterJob, finished, { workerAvailable });
+        if (kept === "lost") await failAiGeneration("letter", aiRequestHash, "persistence_failed");
+        scheduleAiGenerationWorker(request, kept === "queued" ? { queuedKnown: true } : undefined);
+        if (kept === "queued" && !isAuthorizedWorkerJob) {
+          return NextResponse.json(
+            { status: "queued", jobId: letterJob.idempotencyKey },
+            { status: 202, headers: { "Retry-After": "5" } },
+          );
+        }
+        return saveFailureResponse(locale, kept !== "lost");
+      }
+
+      await persistHeroForLetter(saveResult.letterId, heroImageUrl);
+
+      scheduleGoogleSheetsIngest({
+        locale,
+        userEmail,
+        petName,
+        preferredScenery,
+        personalityType: finished.personalityType,
+        personalitySummary: finished.personalitySummary,
+        personalityTags: finished.personalityTags,
+        heroImageUrl,
+        letter: finished.letter,
+        answers,
+      });
+
+      const completedPayload = {
+        ...finished,
+        endingPhrase: finished.letterStructure.endingPhrase,
+        savedPetName: letterName,
+        createdAt: saveResult.createdAt,
+        persistenceFailed: false,
+        // Eternal Beam 핸드오프의 source_letter_id. 마이그레이션 전이면 null 이다.
+        letterId: saveResult.letterId,
+        saveProof: letterSaveProof(saveResult.letterId),
+        petId: saveResult.petId,
+        generationLocale: locale,
+        generationCacheKey: generationKey,
+      };
+      await completeAiGeneration("letter", aiRequestHash, completedPayload);
+      scheduleAiGenerationWorker(request);
+      return NextResponse.json(completedPayload);
+    };
+
+    // A letter that was written but not saved is saved now, not written again.
+    const unsavedLetter = isAuthorizedWorkerJob
+      ? readUnsavedLetter(workerJob?.result)
+      : await claimUnsavedLetter(ownershipClient, letterJob, AI_JOB_LEASE_SECONDS);
+    if (unsavedLetter) return saveFinishedLetter(unsavedLetter);
 
     if (isAuthorizedWorkerJob) {
       activeRequestHash = aiRequestHash;
@@ -1356,7 +1580,7 @@ export async function POST(request: Request) {
         const attached = await attachAiGenerationInput({
           kind: "letter",
           requestHash: aiRequestHash,
-          payload: body as unknown as Record<string, unknown>,
+          payload: queueInput as unknown as Record<string, unknown>,
           ownerIdentity: userEmail,
         });
         if (!attached) {
@@ -1398,7 +1622,10 @@ export async function POST(request: Request) {
 
     const openai = new OpenAI({ apiKey });
 
-    const userPayload =
+    const memoryContent = memoryPrompt && journey
+      ? await letterContent(ownershipClient, memoryPrompt.user, memoryPrompt.plan.photoIndexes.map(index => journey.paths[index]))
+      : null;
+    const userPayload = memory ? "" :
       locale === "ko"
         ? [
             "Return JSON only with these exact keys: personalityType, personalitySummary, personalityTags, letter, endingPhrase.",
@@ -1436,7 +1663,7 @@ export async function POST(request: Request) {
         : null;
 
     if (body.stream === true) {
-      const userLetterPayload =
+      const userLetterPayload = memory ? "" :
         locale === "ko"
           ? [
               profilePromptBlock,
@@ -1480,7 +1707,7 @@ export async function POST(request: Request) {
                 send({ type: "hero", heroImageUrl, heroImageSkipped });
                 return;
               }
-              if (envSkipsHeroImage()) {
+              if (memory || envSkipsHeroImage()) {
                 heroImageUrl = null;
                 heroImageSkipped = true;
                 send({ type: "hero", heroImageUrl: null, heroImageSkipped: true });
@@ -1513,18 +1740,17 @@ export async function POST(request: Request) {
 
             debugTiming("OpenAI letter request begins");
             const letterStream = await openai.chat.completions.create({
-              model: "gpt-4o",
+              ...LETTER_CHAT_MODEL,
               temperature: 0.85,
-              frequency_penalty: 0.28,
-              max_tokens: 2200,
+              max_completion_tokens: 2200,
               stream: true,
               messages: [
                 {
                   role: "system",
-                  content: [
+                  content: memoryPrompt ? memoryPrompt.system : [
                     plainLetterSystemPrompt(
                       locale,
-                      petProfile,
+                      petProfile!,
                       letterName,
                       preferredScenery,
                       mode,
@@ -1532,7 +1758,7 @@ export async function POST(request: Request) {
                     plainLetterLanguageInstruction(locale),
                   ].join("\n\n"),
                 },
-                { role: "user", content: channelAwareUserLetterPayload },
+                { role: "user", content: memoryContent ?? channelAwareUserLetterPayload },
               ],
             }, OPENAI_CHAT_OPTIONS);
 
@@ -1552,10 +1778,14 @@ export async function POST(request: Request) {
             debugTiming("OpenAI letter stream completes");
 
             let letterStructure = parseMarkedLetter(
-              generatedLetterTitle(locale, petProfile, mode),
+              title,
               fullLetter,
               locale,
             );
+            if (finishMemory) {
+              const finished = finishMemory(letterStructure.paragraphs.join("\n\n"), letterStructure.endingPhrase);
+              letterStructure = createGeneratedLetterStructure(title, finished.letter, finished.endingPhrase, locale);
+            }
             openAIStage = "language-validation";
             letterStructure =
               (await correctLetterLanguageOnce(
@@ -1565,12 +1795,16 @@ export async function POST(request: Request) {
                 allowedCrossLanguageText,
               )) ?? letterStructure;
             if (!letterMatchesLocale(letterStructure, locale, allowedCrossLanguageText)) {
+              await failAiGeneration("letter", aiRequestHash, "language_validation_failed");
+              scheduleAiGenerationWorker(request);
               send({ type: "error", message: friendlyGenerateError(locale) });
               controller.close();
               return;
             }
             const trimmedLetter = serializeGeneratedLetter(letterStructure);
-            if (!trimmedLetter || !letterStructure.endingPhrase) {
+            if (!trimmedLetter || (!memory && !letterStructure.endingPhrase)) {
+              await failAiGeneration("letter", aiRequestHash, "invalid_ai_response");
+              scheduleAiGenerationWorker(request);
               send({ type: "error", message: friendlyGenerateError(locale) });
               controller.close();
               return;
@@ -1585,8 +1819,11 @@ export async function POST(request: Request) {
               trimmedLetter,
               letterName,
               promptFormattedAnswers,
+              Boolean(memory),
             );
             if (!personality.ok) {
+              await failAiGeneration("letter", aiRequestHash, "invalid_ai_response");
+              scheduleAiGenerationWorker(request);
               send({ type: "error", message: friendlyGenerateError(locale) });
               controller.close();
               return;
@@ -1609,8 +1846,10 @@ export async function POST(request: Request) {
               partnerCode,
               requestedPetId,
               channel,
+              memory?.tone,
             );
             debugTiming("persistence completes");
+            let keptUnsaved = false;
             if (!saveResult.ok) {
               // **성공인 척하지 않는다.** 여기서 조용히 넘어가면 사용자는 완벽한
               // 편지를 보고, 서버에는 아무것도 남지 않는다 — 편지를 되찾을 방법도,
@@ -1619,6 +1858,17 @@ export async function POST(request: Request) {
                 `[generate-letter] 저장 최종 실패 — user=${userEmail} ` +
                   `retryable=${saveResult.retryable} message=${saveResult.message}`,
               );
+              // The reader still sees the letter now; the worker keeps trying to save it.
+              keptUnsaved = await keepUnsavedLetter(ownershipClient, letterJob, {
+                letterId: persistenceLetterId!,
+                letter: trimmedLetter,
+                letterStructure,
+                personalityType: personality.personalityType,
+                personalitySummary: personality.personalitySummary,
+                personalityTags: personality.personalityTags,
+                heroImageUrl,
+                heroImageSkipped,
+              }, { workerAvailable }) !== "lost";
             } else {
               // 편지가 저장된 뒤에 부른다 — letter_id 가 있어야 객체 경로가
               // 결정되고, 그래야 같은 편지가 한 객체로 수렴한다.
@@ -1657,8 +1907,8 @@ export async function POST(request: Request) {
               generationLocale: locale,
               generationCacheKey: generationKey,
             };
-            await completeAiGeneration("letter", aiRequestHash, completedPayload);
-            scheduleAiGenerationWorker(request);
+            if (!keptUnsaved) await completeAiGeneration("letter", aiRequestHash, completedPayload);
+            scheduleAiGenerationWorker(request, keptUnsaved ? { queuedKnown: true } : undefined);
             send(completedPayload);
             controller.close();
           } catch (error) {
@@ -1681,16 +1931,15 @@ export async function POST(request: Request) {
     }
 
     const letterPromise = openai.chat.completions.create({
-      model: "gpt-4o",
+      ...LETTER_CHAT_MODEL,
       temperature: 0.85,
-      frequency_penalty: 0.28,
-      max_tokens: 2200,
+      max_completion_tokens: 2200,
       response_format: { type: "json_object" },
       messages: [
         {
           role: "system",
-          content: [
-            letterRoleAndStyle(locale, petProfile, letterName, mode),
+          content: memoryPrompt ? memoryPrompt.system : [
+            letterRoleAndStyle(locale, petProfile!, letterName, mode),
             languageInstruction,
           ].join(
             "\n\n",
@@ -1698,7 +1947,7 @@ export async function POST(request: Request) {
         },
         {
           role: "user",
-          content: channelAwareUserPayload,
+          content: memoryContent ?? channelAwareUserPayload,
         },
       ],
     }, OPENAI_CHAT_OPTIONS);
@@ -1714,7 +1963,7 @@ export async function POST(request: Request) {
       } catch (reason) {
         throw reason;
       }
-      const maybeParsed = parseLetterCompletion(completion, locale);
+      const maybeParsed = parseLetterCompletion(completion, locale, finishMemory);
       if (maybeParsed instanceof NextResponse) {
         await failAiGeneration("letter", aiRequestHash, "invalid_ai_response");
         scheduleAiGenerationWorker(request);
@@ -1723,14 +1972,14 @@ export async function POST(request: Request) {
       parsed = maybeParsed;
       heroImageUrl = existingHeroImageUrl;
       heroImageSkipped = !heroImageUrl;
-    } else if (envSkipsHeroImage()) {
+    } else if (memory || envSkipsHeroImage()) {
       let completion: Awaited<typeof letterPromise>;
       try {
         completion = await letterPromise;
       } catch (reason) {
         throw reason;
       }
-      const maybeParsed = parseLetterCompletion(completion, locale);
+      const maybeParsed = parseLetterCompletion(completion, locale, finishMemory);
       if (maybeParsed instanceof NextResponse) {
         await failAiGeneration("letter", aiRequestHash, "invalid_ai_response");
         scheduleAiGenerationWorker(request);
@@ -1761,7 +2010,7 @@ export async function POST(request: Request) {
       }
 
       const completion = letterSettled.value;
-      const maybeParsed = parseLetterCompletion(completion, locale);
+      const maybeParsed = parseLetterCompletion(completion, locale, finishMemory);
       if (maybeParsed instanceof NextResponse) {
         await failAiGeneration("letter", aiRequestHash, "invalid_ai_response");
         scheduleAiGenerationWorker(request);
@@ -1782,7 +2031,7 @@ export async function POST(request: Request) {
     }
 
     let letterStructure = createGeneratedLetterStructure(
-      generatedLetterTitle(locale, petProfile, mode),
+      title,
       parsed.letter,
       parsed.endingPhrase,
       locale,
@@ -1831,70 +2080,18 @@ export async function POST(request: Request) {
       return NextResponse.json(completedPayload);
     }
 
-    const saveResult = await saveProfileAndAnswers(
-      locale,
-      persistenceLetterId!,
-      userEmail,
-      petName,
-      preferredScenery,
-      parsed.personalityType,
-      serializedLetter,
+    return await saveFinishedLetter({
+      letterId: persistenceLetterId!,
+      letter: serializedLetter,
       letterStructure,
-      mode,
-      heroImageUrl,
-      answers,
-      partnerId,
-      partnerCode,
-      requestedPetId,
-      channel,
-    );
-    if (!saveResult.ok) {
-      await failAiGeneration("letter", aiRequestHash, "persistence_failed");
-      scheduleAiGenerationWorker(request);
-      return saveFailureResponse(locale, saveResult.message);
-    }
-
-    await persistHeroForLetter(saveResult.letterId, heroImageUrl);
-
-    scheduleGoogleSheetsIngest({
-      locale,
-      userEmail,
-      petName,
-      preferredScenery,
       personalityType: parsed.personalityType,
       personalitySummary: parsed.personalitySummary,
       personalityTags: parsed.personalityTags,
       heroImageUrl,
-      letter: serializedLetter,
-      answers,
+      heroImageSkipped,
     });
-
-    const completedPayload = {
-        ...parsed,
-        letter: serializedLetter,
-        letterStructure,
-        heroImageUrl,
-        heroImageSkipped,
-        savedPetName: letterName,
-        createdAt: saveResult.createdAt,
-        persistenceFailed: false,
-        // Eternal Beam 핸드오프의 source_letter_id. 마이그레이션 전이면 null 이다.
-        letterId: saveResult.letterId,
-        saveProof: letterSaveProof(saveResult.letterId),
-        petId: saveResult.petId,
-        generationLocale: locale,
-        generationCacheKey: generationKey,
-    };
-    await completeAiGeneration("letter", aiRequestHash, completedPayload);
-    scheduleAiGenerationWorker(request);
-    return new NextResponse(
-      JSON.stringify(completedPayload),
-      {
-        status: 200,
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-      },
-    );
   } catch (error) {
+    logGenerationFailure(error);
     if (activeRequestHash) {
       await failAiGeneration("letter", activeRequestHash, "generation_failed");
       scheduleAiGenerationWorker(request);

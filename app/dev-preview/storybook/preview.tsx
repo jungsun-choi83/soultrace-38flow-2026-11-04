@@ -65,6 +65,9 @@ const profile = {
   birthday: "2021-04-02",
   adoptedOn: "2021-06-14",
   traits: "간식 봉지 소리에 제일 먼저 달려오는 아이",
+  walkingHabits: null,
+  specialBehaviors: null,
+  familyStories: null,
   letterCount: 2,
 };
 
