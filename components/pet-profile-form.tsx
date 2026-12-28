@@ -10,6 +10,7 @@ import { PET_PHOTO_MAX_BYTES, PET_PHOTO_TYPES, splitPetNotes, type LifeStatus } 
 import { petHomeHref } from "@/lib/entry-branch";
 import { petCreationContinuePath } from "@/lib/auth-redirect";
 import { petFirstCopy } from "@/lib/storybook-copy";
+import { registrationErrorMessage, type RegistrationFailure } from "@/lib/pet-registration-error";
 import { clearFreeTrialHandoff } from "@/lib/free-trial-handoff-client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
@@ -152,7 +153,7 @@ function PetCreationFlow({
   const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(null);
   const [nameError, setNameError] = useState(false);
   const [photoError, setPhotoError] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState<{ failure: RegistrationFailure } | null>(null);
   const [saving, setSaving] = useState(false);
   const photoInput = useRef<HTMLInputElement>(null);
 
@@ -190,7 +191,7 @@ function PetCreationFlow({
       return;
     }
     setSaving(true);
-    setSaveError(false);
+    setSaveError(null);
     const payload = {
       petName,
       species: breed,
@@ -208,7 +209,8 @@ function PetCreationFlow({
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        setSaveError(true);
+        const body = await response.json().catch(() => null) as { error?: string; field?: string } | null;
+        setSaveError({ failure: { status: response.status, error: body?.error, field: body?.field } });
         setSaving(false);
         return;
       }
@@ -242,11 +244,12 @@ function PetCreationFlow({
       router.replace(petCreationContinuePath(continueTo, saved.petId, savedStatus) ?? petHomeHref(saved.petId, savedStatus));
       router.refresh();
     } catch {
-      setSaveError(true);
+      setSaveError({ failure: null });
       setSaving(false);
     }
   }
 
+  const fieldLabels = { petName: copy.name, species: localized.breed, adoptedOn: copy.adopted, traits: finalCopy.traits, favorites: finalCopy.favorites, walkingHabits: finalCopy.walking };
   const avatarSrc = selectedPhotoUrl ?? photoPreviewUrl;
 
   if (stage === "profile") {
@@ -351,7 +354,7 @@ function PetCreationFlow({
             <input id="create-pet-walking-habits" name="walkingHabits" type="text" maxLength={240} value={walkingHabits} onChange={(event) => setWalkingHabits(event.currentTarget.value)} placeholder={finalCopy.walkingPlaceholder} className={onboardingFieldClass} />
           </Field>
         </div>
-        {saveError ? <StoryState kind="error" title={copy.savePetError} /> : null}
+        {saveError ? <StoryState kind="error" title={registrationErrorMessage(lang === "en" ? "en" : "ko", saveError.failure, fieldLabels, copy.savePetError)} /> : null}
       </div>
       <button type="submit" disabled={saving} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#526447] px-5 py-3.5 text-sm font-semibold text-white disabled:opacity-60">
         {saving ? copy.saving : finalCopy.start}

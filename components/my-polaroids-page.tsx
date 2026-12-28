@@ -122,7 +122,7 @@ export function MyPolaroidsPage({ pet, pets, viewerKey }: {
           <h1 className="st-headline min-w-0 flex-1 text-lg leading-tight">{ko ? "저장한 편지와 폴라로이드" : "Saved Letters & Polaroids"}</h1>
           <PetContextSelector variant="header" pets={pets} selectedPetId={pet.petId}
             statusLabels={{ living: ko ? "곁에 있어요" : "Living with me", memorial: ko ? "추억 속에 있어요" : "In memory", unspecified: ko ? "상태 확인 필요" : "Status not set" }}
-            selectedLabel={ko ? "현재 아이" : "Current pet"} manageLabel={ko ? "모든 아이 관리" : "Manage all pets"}
+            selectedLabel={ko ? "현재 아이" : "Current pet"} manageLabel={ko ? "반려동물 관리" : "Manage pets"}
             manageHref={"/my/pets?pet=" + pet.petId} hrefFor={target => href(target.petId, filter)} />
         </div>
         <nav className="flex gap-1.5 overflow-x-auto text-xs font-medium">
@@ -188,6 +188,6 @@ export function MyPolaroidsPage({ pet, pets, viewerKey }: {
     </main>
     {job && <SavedPolaroid item={job.item} memorial={memorial} archiveHref={archiveHref}
       exportOnly={{ action: job.action, done: failed => { setFileError(failed); setJob(null); } }} />}
-    <StoryTabbar className="shrink-0 !border-[#E5DFD3] !bg-white" contentClassName="!max-w-md" current={memorial ? "journey" : "memories"} {...storyTabProps(petFirstCopy(lang), pet.petId, true, pet.lifeStatus)} />
+    <StoryTabbar className="shrink-0" current={memorial ? "journey" : "memories"} {...storyTabProps(petFirstCopy(lang), pet.petId, true, pet.lifeStatus)} />
   </div>;
 }

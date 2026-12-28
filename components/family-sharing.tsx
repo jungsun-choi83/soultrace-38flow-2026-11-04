@@ -304,7 +304,7 @@ export function FamilySharingScreen({
         </>
       ) : null}
       </main>
-      <StoryTabbar current="memories" {...storyTabProps(tabs, pet.petId, true, tabStatus(pet.lifeStatus))} />
+      <StoryTabbar current="pet" {...storyTabProps(tabs, pet.petId, true, tabStatus(pet.lifeStatus))} />
       {inviteOpen && inviteLink ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#1c2c25]/40 sm:items-center sm:p-4">
           <button type="button" aria-label={t.close} onClick={closeInvitation} className="absolute inset-0 cursor-default" />

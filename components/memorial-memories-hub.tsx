@@ -7,7 +7,6 @@ import { PetContextSelector } from "@/components/pet-context-selector";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import { useWithBack } from "@/components/storybook/story-back";
 import type { MemoriesPet } from "@/components/memories-archive";
-import { petHomeHref } from "@/lib/entry-branch";
 import { formatHomeMemoryDate, homeMemoryPreviewTitle } from "@/lib/home-memory-preview";
 import {
   letterHrefForPet,
@@ -20,7 +19,7 @@ import {
   type MemoryLibraryItem,
 } from "@/lib/memory-library";
 import { petFirstCopy } from "@/lib/storybook-copy";
-import { storyTabProps } from "@/lib/story-tabs";
+import { storyTabHrefs, storyTabProps } from "@/lib/story-tabs";
 
 type HubMemory = Pick<MemoryLibraryItem, "entryId" | "kind" | "title" | "story" | "happenedOn" | "createdAt" | "favorite" | "assets">;
 
@@ -53,7 +52,7 @@ const COPY = {
     video: "영상",
     text: "기록",
     currentPet: "현재 아이",
-    managePets: "아이 전환 · 관리",
+    managePets: "반려동물 관리",
     choosePet: "아이 선택",
   },
   en: {
@@ -82,7 +81,7 @@ const COPY = {
     video: "Video",
     text: "Memory",
     currentPet: "Current pet",
-    managePets: "Switch · Manage pets",
+    managePets: "Manage pets",
     choosePet: "Choose a pet",
   },
 } as const;
@@ -155,7 +154,7 @@ export function MemorialMemoriesHub({ pets, selectedPetId, viewerKey }: { pets: 
             emptyLabel={copy.choosePet}
             manageLabel={copy.managePets}
             manageHref={`/my/pets?pet=${encodeURIComponent(petId)}`}
-            hrefFor={(choice) => petHomeHref(choice.petId, choice.lifeStatus)}
+            hrefFor={(choice) => storyTabHrefs(choice.petId, true, choice.lifeStatus).memories}
           />
         </div>
       </header>
@@ -205,7 +204,7 @@ export function MemorialMemoriesHub({ pets, selectedPetId, viewerKey }: { pets: 
         </section> : null}
       </main>
 
-      <StoryTabbar current="memories" {...storyTabProps(storyCopy, petId, true, pet?.lifeStatus ?? "memorial")} className="border-t border-[#E5DFD3] !bg-white" contentClassName="!max-w-md" />
+      <StoryTabbar current="memories" {...storyTabProps(storyCopy, petId, true, pet?.lifeStatus ?? "memorial")} />
     </div>
   );
 }

@@ -84,7 +84,7 @@ function ConnectedDevicesPage({ pet, children }: { pet: DevicePet; children: Rea
       <p className="text-sm leading-5 text-[#5E6058]">{en ? `Devices for ${pet.petName}. Connection labels reflect the status reported by each device integration.` : `${pet.petName}의 기기를 관리해요. 연결 상태는 각 기기 연동에서 확인된 정보만 표시합니다.`}</p>
       {children}
     </main>
-    <StoryTabbar current="pet" {...tabs} className="border-t border-[#E5DFD3] !bg-white" contentClassName="!max-w-md" />
+    <StoryTabbar current="pet" {...tabs} />
   </div>;
 }
 

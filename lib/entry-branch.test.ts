@@ -33,14 +33,14 @@ test("anonymous choice is session state and never a database write", () => {
 
 test("dashboard routing uses life_status and ignores letter history", () => {
   const unspecified = { petId: "pet-letter", lifeStatus: "unspecified" as const };
-  assert.equal(dashboardHomePath([unspecified]), "/choose");
+  assert.equal(dashboardHomePath([unspecified]), "/choose?pet=pet-letter");
   assert.equal(dashboardHomePath([unspecified], "pet-letter"), "/choose?pet=pet-letter");
   assert.equal(
     dashboardHomePath([
       { petId: "live-1", lifeStatus: "living" },
       { petId: "memo-1", lifeStatus: "memorial" },
     ]),
-    "/choose",
+    "/my/pets",
   );
   assert.equal(
     dashboardHomePath(
@@ -131,4 +131,16 @@ test("the two homes stay separate from the letter pages", () => {
   assert.match(choose, /partnerEntryDestination/);
   assert.doesNotMatch(living, /memorial-space|mood-journal|가족 공유/);
   assert.doesNotMatch(memorial, /\/my\/device|스마트 목걸이|산책·활동 기록|mood-journal/);
+});
+
+test("account entry counts all accessible pets before choosing a dashboard", () => {
+  assert.equal(dashboardHomePath([]), "/my/pets/new");
+  for (const status of ["living", "memorial", "unspecified"] as const) {
+    const pet = { petId: "first", lifeStatus: status };
+    for (const other of ["living", "memorial", "unspecified"] as const) {
+      assert.equal(dashboardHomePath([pet, { petId: "second", lifeStatus: other }]), "/my/pets");
+    }
+  }
+  assert.equal(dashboardHomePath([{ petId: "only", lifeStatus: "memorial" }]), "/dashboard/memorial?pet=only");
+  assert.equal(dashboardHomePath([], "inaccessible"), "/my/pets");
 });

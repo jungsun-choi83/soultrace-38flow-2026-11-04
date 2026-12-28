@@ -467,9 +467,13 @@ export function MemoriesArchive({
   const folderLang = lang === "en" ? "en" : "ko";
 
   function petArchiveHref(petId: string) {
-    if (view === "timeline") return memoriesTimelineHref(petId, homeBranch);
-    if (folderView && category) return memoriesCategoryHref(petId, category, homeBranch);
-    if (folderView) return memoriesMonthHref(petId, null, homeBranch);
+    const target = pets.find((item) => item.petId === petId);
+    const targetBranch = target?.lifeStatus === "living" || target?.lifeStatus === "memorial" ? target.lifeStatus : homeBranch;
+    // Saved letters and Polaroids are the owner's; a shared pet opens its months instead.
+    const ownerOnly = target?.access === "family" && (category === "polaroid" || category === "letter");
+    if (view === "timeline") return memoriesTimelineHref(petId, targetBranch);
+    if (folderView && category && !ownerOnly) return memoriesCategoryHref(petId, category, targetBranch);
+    if (folderView) return memoriesMonthHref(petId, null, targetBranch);
     return memoriesHref(petId);
   }
 
@@ -652,7 +656,7 @@ export function MemoriesArchive({
               selectedPetId={pet.petId}
               statusLabels={{ living: lang === "en" ? "Living with me" : "함께 살고 있어요", memorial: lang === "en" ? "In memory" : "기억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }}
               selectedLabel={lang === "en" ? "Current pet" : "현재 아이"}
-              manageLabel={lang === "en" ? "Manage all pets" : "모든 아이 관리"}
+              manageLabel={lang === "en" ? "Manage pets" : "반려동물 관리"}
               manageHref={`/my/pets?pet=${encodeURIComponent(pet.petId)}`}
               hrefFor={(item) => petArchiveHref(item.petId)}
               onNavigate={openPet}
@@ -671,7 +675,7 @@ export function MemoriesArchive({
                 selectedPetId={pet.petId}
                 statusLabels={{ living: lang === "en" ? "Living with me" : "곁에 있어요", memorial: lang === "en" ? "In memory" : "추억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }}
                 selectedLabel={lang === "en" ? "Current pet" : "현재 아이"}
-                manageLabel={lang === "en" ? "Manage all pets" : "모든 아이 관리"}
+                manageLabel={lang === "en" ? "Manage pets" : "반려동물 관리"}
                 manageHref={`/my/pets?pet=${encodeURIComponent(pet.petId)}`}
                 hrefFor={(item) => petArchiveHref(item.petId)}
                 onNavigate={openPet}
@@ -706,7 +710,7 @@ export function MemoriesArchive({
         />
       ) : (
       <main className={`min-h-0 w-full flex-1 overflow-y-auto pb-8 pt-5 ${isMediaArchive ? "!bg-[#F8F5EE] !bg-none" : ""} ${folderView ? "mx-0 max-w-none px-0" : "mx-auto max-w-[430px] px-4"}`}>
-        {pet && !isLivingJourney && !isMemorialJourney && !(isMemorialArchive && !category) ? <div className={folderView ? "mx-auto max-w-[430px] px-4" : ""}><PetContextSelector pets={pets} selectedPetId={pet.petId} statusLabels={{ living: lang === "en" ? "Living with me" : "곁에 있어요", memorial: lang === "en" ? "In memory" : "추억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage all pets" : "모든 아이 관리"} manageHref={`/my/pets?pet=${encodeURIComponent(pet.petId)}`} hrefFor={(item) => petArchiveHref(item.petId)} onNavigate={openPet} /> </div> : null}
+        {pet && !isLivingJourney && !isMemorialJourney && !(isMemorialArchive && !category) ? <div className={folderView ? "mx-auto max-w-[430px] px-4" : ""}><PetContextSelector pets={pets} selectedPetId={pet.petId} statusLabels={{ living: lang === "en" ? "Living with me" : "곁에 있어요", memorial: lang === "en" ? "In memory" : "추억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage pets" : "반려동물 관리"} manageHref={`/my/pets?pet=${encodeURIComponent(pet.petId)}`} hrefFor={(item) => petArchiveHref(item.petId)} onNavigate={openPet} /> </div> : null}
         {isLivingJourney && !isMediaArchive && !isMonthlyOverview && !isArtworkArchive ? <JourneySectionNav
           lang={folderLang}
           petId={pet?.petId ?? null}
@@ -844,7 +848,7 @@ export function MemoriesArchive({
 
       </main>
       )}
-      {!collarSelectionMode && !hallSelectionMode ? <StoryTabbar current={homeBranch === "memorial" && folderView ? "journey" : "memories"} {...storyTabProps(copy, pet?.petId ?? null, access === "owner", pet?.lifeStatus === "living" || pet?.lifeStatus === "memorial" ? pet.lifeStatus : homeBranch)} className={isLivingJourney || isMemorialJourney || isMemorialArchive || isMediaArchive || isArtworkArchive ? "border-t border-[#E5DFD3] !bg-white" : ""} contentClassName={isLivingJourney || isMemorialJourney || isMemorialArchive || isMediaArchive || isArtworkArchive ? "!max-w-md" : ""} /> : null}
+      {!collarSelectionMode && !hallSelectionMode ? <StoryTabbar current={homeBranch === "memorial" && folderView ? "journey" : "memories"} {...storyTabProps(copy, pet?.petId ?? null, access === "owner", pet?.lifeStatus === "living" || pet?.lifeStatus === "memorial" ? pet.lifeStatus : homeBranch)} /> : null}
       {selected && pet ? (
         <div
           ref={viewerRef}
@@ -1323,7 +1327,7 @@ function MonthFolders({
             {selectedMonth ? <p className="text-xs text-[#77786F]">{folderTitle(selectedMonth, lang)}</p> : null}
           </div>
           </div>
-          {category === "polaroid" ? <PetContextSelector variant="header" pets={pets} selectedPetId={petId} statusLabels={{ living: lang === "en" ? "Living with me" : "곁에 있어요", memorial: lang === "en" ? "In memory" : "추억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage all pets" : "모든 아이 관리"} manageHref={`/my/pets?pet=${encodeURIComponent(petId ?? "")}`} hrefFor={(pet) => hrefForPet(pet.petId)} onNavigate={onNavigatePet} /> : recordHref && category !== "letter" ? <Link href={recordHref} className="shrink-0 rounded-full bg-[#526447] px-3 py-2 text-xs font-semibold text-white">＋ {lang === "ko" ? "올리기" : "Upload"}</Link> : null}
+          {category === "polaroid" ? <PetContextSelector variant="header" pets={pets} selectedPetId={petId} statusLabels={{ living: lang === "en" ? "Living with me" : "곁에 있어요", memorial: lang === "en" ? "In memory" : "추억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage pets" : "반려동물 관리"} manageHref={`/my/pets?pet=${encodeURIComponent(petId ?? "")}`} hrefFor={(pet) => hrefForPet(pet.petId)} onNavigate={onNavigatePet} /> : recordHref && category !== "letter" ? <Link href={recordHref} className="shrink-0 rounded-full bg-[#526447] px-3 py-2 text-xs font-semibold text-white">＋ {lang === "ko" ? "올리기" : "Upload"}</Link> : null}
         </header>
         {collarSelectionMode && petId ? <div className="flex items-center justify-between gap-3 rounded-xl border border-[#D8E0D0] bg-[#F1F3ED] px-4 py-3"><p className="text-xs leading-5 text-[#43543A]">{lang === "en" ? "Choose a saved photo or Polaroid for this Collar. Videos are unavailable." : "목걸이에 사용할 저장된 사진이나 폴라로이드를 선택하세요. 동영상은 사용할 수 없어요."}</p><Link href={cancelSelectionHref} replace className="shrink-0 text-xs font-semibold text-[#526447] underline underline-offset-4">{lang === "en" ? "Cancel" : "취소"}</Link></div> : null}
         {hallSelectionMode && petId ? <div className="flex items-center justify-between gap-3 rounded-xl border border-[#D3C9DC] bg-[#EEE9F1] px-4 py-3"><p className="text-xs leading-5 text-[#5E5169]">{lang === "en" ? "Choose one saved photo for Memorial Hall." : "메모리얼 홀에 넣을 사진 한 장을 선택하세요."}</p><Link href={hallCancelHref} replace className="shrink-0 text-xs font-semibold text-[#756580] underline underline-offset-4">{lang === "en" ? "Cancel" : "취소"}</Link></div> : null}
@@ -1399,7 +1403,7 @@ function MonthFolders({
         return <>
         <header className="sticky top-0 z-10 -mx-0 mb-1 flex items-center justify-between gap-2 border-b border-[#E5DFD3] bg-[#F8F5EE]/95 px-3 py-2.5 backdrop-blur">
           <div className="flex min-w-0 items-center gap-1.5"><BackFromUrlLink fallback={memoriesTimelineHref(petId, branch)} ariaLabel={copy.back} className="inline-flex size-9 shrink-0 items-center justify-center text-[#2F352D]"><BackIcon /></BackFromUrlLink><h1 className="st-headline truncate text-base text-[#2F352D]">{lang === "ko" ? "월별·연도별 추억" : "Memories by Month and Year"}</h1></div>
-          <div className="shrink-0"><PetContextSelector variant="header" pets={pets} selectedPetId={petId} statusLabels={{ living: lang === "en" ? "Living with me" : "곁에 있어요", memorial: lang === "en" ? "In memory" : "추억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage all pets" : "모든 아이 관리"} manageHref={`/my/pets?pet=${encodeURIComponent(petId ?? "")}`} hrefFor={(pet) => hrefForPet(pet.petId)} onNavigate={onNavigatePet} /></div>
+          <div className="shrink-0"><PetContextSelector variant="header" pets={pets} selectedPetId={petId} statusLabels={{ living: lang === "en" ? "Living with me" : "곁에 있어요", memorial: lang === "en" ? "In memory" : "추억 속에 있어요", unspecified: lang === "en" ? "Status not set" : "상태 확인 필요" }} selectedLabel={lang === "en" ? "Current pet" : "현재 아이"} manageLabel={lang === "en" ? "Manage pets" : "반려동물 관리"} manageHref={`/my/pets?pet=${encodeURIComponent(petId ?? "")}`} hrefFor={(pet) => hrefForPet(pet.petId)} onNavigate={onNavigatePet} /></div>
         </header>
       {pendingHref ? <div className="px-5"><DraftSwitch href={pendingHref} lang={lang} onStay={onStay} /></div> : null}
       <div className="mt-4 flex items-center justify-between px-5">

@@ -33,26 +33,32 @@ export type SharedPetRow = {
 
 /**
  * Pets shared with this user (not their own), newest membership first.
- * Empty when the family migration is not applied or nothing is shared.
+ * Empty without an error when the family migration is not applied or nothing is
+ * shared. Any other failure, or a shared pet whose row did not come back, sets
+ * `error`, so a caller can tell an incomplete list from an empty one.
  */
-export async function loadSharedPetRows(supabase: AuthClient): Promise<SharedPetRow[]> {
+export async function loadSharedPetRows(supabase: AuthClient): Promise<{ rows: SharedPetRow[]; error: { code: string } | null }> {
   const shared = await supabase.rpc("list_shared_pets");
   if (shared.error) {
-    if (!isFamilyStoreMissing(shared.error.code)) console.error("[family] shared pets failed", { code: shared.error.code });
-    return [];
+    if (isFamilyStoreMissing(shared.error.code)) return { rows: [], error: null };
+    console.error("[family] shared pets failed", { code: shared.error.code });
+    return { rows: [], error: { code: shared.error.code || "shared_pets_failed" } };
   }
   const ids = ((shared.data ?? []) as { pet_id?: unknown }[])
     .map((row) => row.pet_id)
     .filter((id): id is string => typeof id === "string" && isUuid(id));
-  if (!ids.length) return [];
+  if (!ids.length) return { rows: [], error: null };
   // Row access for these is the "Family can read shared pets" policy.
   const pets = await supabase.from("soul_trace_pets").select(SHARED_PET_SELECT).in("pet_id", ids);
   if (pets.error) {
     console.error("[family] shared pet rows failed", { code: pets.error.code });
-    return [];
+    return { rows: [], error: { code: pets.error.code || "shared_pet_rows_failed" } };
   }
-  const rows = (pets.data ?? []) as SharedPetRow[];
-  return ids.flatMap((id) => rows.filter((row) => row.pet_id === id));
+  const found = (pets.data ?? []) as SharedPetRow[];
+  const rows = ids.flatMap((id) => found.filter((row) => row.pet_id === id));
+  if (rows.length === ids.length) return { rows, error: null };
+  console.error("[family] shared pet rows incomplete", { expected: ids.length, received: rows.length });
+  return { rows, error: { code: "shared_pets_incomplete" } };
 }
 
 /** True once the family migration is applied (its functions answer). */

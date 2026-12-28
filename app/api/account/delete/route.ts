@@ -3,6 +3,8 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { isMissingRelationError } from "@/lib/pet-first-archive";
 import { privateJson } from "@/lib/pet-first-archive-server";
 import { aiGenerationIdentityHash } from "@/lib/ai-generation-guard";
+import { HOME_PET_COOKIE, homePetCookieOptions, savedHomePetId } from "@/lib/home-preference";
+import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
@@ -188,7 +190,11 @@ export async function POST(request: Request) {
     }
     const { error: authDeleteError } = await admin.auth.admin.deleteUser(user.id);
     if (authDeleteError) throw new Error("auth_delete_failed");
-    return privateJson({ deleted: true, userId: user.id }, 200);
+    const response = privateJson({ deleted: true, userId: user.id }, 200);
+    if (savedHomePetId((await cookies()).get(HOME_PET_COOKIE)?.value, user.id)) {
+      response.cookies.set(HOME_PET_COOKIE, "", homePetCookieOptions(0));
+    }
+    return response;
   } catch (error) {
     console.error("[account-delete] deletion failed", { stage: error instanceof Error ? error.message : "unknown" });
     return privateJson({ error: "account_deletion_incomplete" }, 503);

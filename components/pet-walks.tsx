@@ -166,9 +166,9 @@ function WalkControls({
           selectedPetId={pet.petId}
           statusLabels={{ living: tabs.living, memorial: tabs.memorial, unspecified: tabs.unspecified }}
           selectedLabel={locale === "en" ? "Current pet" : "현재 아이"}
-          manageLabel={locale === "en" ? "Manage all pets" : "모든 아이 관리"}
+          manageLabel={locale === "en" ? "Manage pets" : "반려동물 관리"}
           manageHref={`/my/pets?pet=${encodeURIComponent(pet.petId)}`}
-          hrefFor={(item) => walkPagePath(item.petId, page)}
+          hrefFor={(item) => item.lifeStatus === "living" ? walkPagePath(item.petId, page) : petHomeHref(item.petId, item.lifeStatus)}
         />
       </div>
 

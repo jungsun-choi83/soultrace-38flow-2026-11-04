@@ -259,3 +259,9 @@ test("the signed-in owner's Free Polaroid notice opens this pet's Polaroid, not 
   // The guest trial itself is unchanged.
   assert.match(read("components/free-trial-start.tsx"), /href="\/try"/);
 });
+
+test("authentication preserves choose deep links and partner return destinations", () => {
+  for (const path of ["/choose?pet=123", "/choose?partner=clinic&ch=memorial", "/choose#details"]) {
+    assert.equal(continueAfterAuth(path), path);
+  }
+});

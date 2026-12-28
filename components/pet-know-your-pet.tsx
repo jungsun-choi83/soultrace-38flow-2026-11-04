@@ -96,7 +96,7 @@ export function PetKnowYourPet({ profile, pets, canEdit }: { profile: PetProfile
                   else if (row.key === "specialBehaviors") setSpecialBehaviors(next);
                   else setFamilyStories(next);
                 }} aria-label={row.label} className="mt-2 w-full resize-y rounded-lg border border-[#E5DFD3] bg-[#F7F4ED] px-3 py-2 text-sm leading-5 text-[#2F352D] outline-none placeholder:text-[#77786F] focus:border-[#526447] focus:ring-2 focus:ring-[#526447]/15" />
-              ) : <p className={`mt-1 text-sm leading-5 ${row.value ? "text-[#2F352D]" : "text-[#77786F]"}`}>{row.value ?? row.empty}</p>}
+              ) : <p className={`mt-1 whitespace-pre-line text-sm leading-5 ${row.value ? "text-[#2F352D]" : "text-[#77786F]"}`}>{row.value ?? row.empty}</p>}
             </div>
           ))}
         </section>
@@ -106,7 +106,7 @@ export function PetKnowYourPet({ profile, pets, canEdit }: { profile: PetProfile
         {canEdit ? <button type="button" onClick={() => void savePreferences()} disabled={saving} className="mt-1 inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#526447] px-4 text-sm font-semibold text-white disabled:opacity-60">{saving ? (en ? "Saving…" : "저장 중…") : (en ? "Save" : "저장하기")}</button> : null}
       </main>
 
-      <StoryTabbar current="pet" {...tabs} className="border-t border-[#E5DFD3] !bg-white" contentClassName="!max-w-md" />
+      <StoryTabbar current="pet" {...tabs} />
     </div>
   );
 }

@@ -60,7 +60,7 @@ export function continueAfterAuth(returnTo: string): string {
   const destination = safeAuthReturnPath(returnTo);
   if (!isPetFirstArchiveEnabled()) return destination;
   const path = new URL(destination, INTERNAL_ORIGIN).pathname;
-  if (path === "/" || path === "/choose") return "/dashboard";
+  if ((path === "/" || path === "/choose") && !new URL(destination, INTERNAL_ORIGIN).search && !new URL(destination, INTERNAL_ORIGIN).hash) return "/dashboard";
   return destination;
 }
 

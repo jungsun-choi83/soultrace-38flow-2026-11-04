@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { LivingHome } from "@/components/living-home";
+import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
 import { fallbackHomePath, redirectForSelectedPet } from "@/lib/entry-branch";
 import { loadEntryHome } from "@/lib/load-entry-home";
 import { isPetFirstArchiveEnabled } from "@/lib/pet-first-archive";
@@ -29,6 +30,7 @@ export default async function LivingDashboardPage({
   const rawPet = params.pet;
   const requested = Array.isArray(rawPet) ? rawPet[0] : rawPet;
   const home = await loadEntryHome();
+  if (home.unavailable) return <PetFirstUnavailable />;
   // A pet named in the address wins; with none, the remembered pet when it belongs here.
   const remembered = home.signedIn ? await readRememberedPet() : null;
   // A named pet this account cannot open never becomes another pet.

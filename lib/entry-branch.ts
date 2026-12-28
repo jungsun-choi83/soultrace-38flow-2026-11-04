@@ -21,7 +21,7 @@ export function entryHomePath(branch: EntryBranch, petId?: string | null): strin
  * The Home that shows one pet: its own living or memorial Home. A pet whose status
  * is not set keeps its id and goes to the status choice for that pet (the same
  * place /dashboard sends it); it is never assumed to be living.
- * Without a pet, /dashboard decides (it may use the remembered pet).
+ * Without a pet, /dashboard decides using the accessible pet count.
  */
 export function petHomeHref(petId: string | null | undefined, lifeStatus: LifeStatus | string | null | undefined): string {
   if (!petId) return "/dashboard";
@@ -55,7 +55,7 @@ export function readEntryBranch(
  * Logged-in /dashboard destination.
  * Uses soul_trace_pets.life_status only. Letter rows are not an input.
  * Unspecified pets stay on the choice screen until a profile save confirms them.
- * Mixed living and memorial pets stay on the choice screen until one is selected.
+ * Multiple pets always open the authenticated roster until one is selected.
  */
 export function dashboardHomePath(pets: BranchPetRef[], selectedPetId?: string | null): string {
   const selected = selectedPetId ? pets.find((pet) => pet.petId === selectedPetId) : undefined;
@@ -66,15 +66,10 @@ export function dashboardHomePath(pets: BranchPetRef[], selectedPetId?: string |
     return `/choose?pet=${encodeURIComponent(selected.petId)}`;
   }
 
-  const living = pets.filter((pet) => pet.lifeStatus === "living");
-  const memorial = pets.filter((pet) => pet.lifeStatus === "memorial");
-  if (living.length > 0 && memorial.length === 0) {
-    return entryHomePath("living", living.length === 1 ? living[0].petId : null);
-  }
-  if (memorial.length > 0 && living.length === 0) {
-    return entryHomePath("memorial", memorial.length === 1 ? memorial[0].petId : null);
-  }
-  return "/choose";
+  if (selectedPetId) return "/my/pets";
+  if (pets.length === 0) return "/my/pets/new";
+  if (pets.length > 1) return "/my/pets";
+  return petHomeHref(pets[0].petId, pets[0].lifeStatus);
 }
 
 /**

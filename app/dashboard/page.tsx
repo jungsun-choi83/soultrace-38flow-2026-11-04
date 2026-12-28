@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
+import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
+import { WelcomeBack } from "@/components/welcome-back";
 import { dashboardHomePath } from "@/lib/entry-branch";
+import { readPreferredHomePet } from "@/lib/home-preference-server";
 import { loadEntryHome } from "@/lib/load-entry-home";
 import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
 import { MISSING_PET_PATH, dashboardPetId, requestedPetMissing } from "@/lib/remembered-pet";
-import { readRememberedPet } from "@/lib/remembered-pet-server";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { noIndexRobots } from "@/lib/site-url";
 
@@ -30,9 +32,12 @@ export default async function DashboardPage({
   const selectedPetId = requested && isUuid(requested) ? requested : null;
   const home = await loadEntryHome();
   if (!home.signedIn) redirect("/choose");
-  // A pet named in the address wins; with none, the remembered pet (when this
-  // account can open it and its status is set) instead of the choice screen.
+  if (home.unavailable) return <PetFirstUnavailable />;
+  // Explicit accessible pet links win, then "Remember my choice" (never the last pet
+  // viewed). ?switch=1 shows Welcome Back even when a choice is remembered.
   if (requestedPetMissing(home.pets, requested)) redirect(MISSING_PET_PATH);
-  const petId = dashboardPetId(home.pets, selectedPetId, await readRememberedPet());
+  const preferred = await readPreferredHomePet(home);
+  const petId = dashboardPetId(home.pets, selectedPetId, params.switch === "1" ? null : preferred);
+  if (!petId && home.pets.length > 1) return <WelcomeBack pets={home.pets} displayName={home.displayName} remembered={Boolean(preferred)} />;
   redirect(dashboardHomePath(home.pets, petId));
 }

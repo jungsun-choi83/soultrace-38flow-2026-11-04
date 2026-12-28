@@ -240,7 +240,7 @@ test("P1 customer home, profile, memories, and settings stay on existing auth an
   assert.match(memoryUi, /copy\.memoryTabCollection/);
   assert.match(memoryUi, /copy\.memoryTabTogether/);
   assert.match(readFileSync("components/pet-profile-form.tsx", "utf8"), /copy\.savePetError/);
-  assert.match(readFileSync("lib/storybook-copy.ts", "utf8"), /프로필 사진은 없어도 됩니다/);
+  assert.match(readFileSync("lib/storybook-copy.ts", "utf8"), /입력한 내용은 그대로 있으니/);
   assert.match(memoryUi, /\/api\/my\/pets\/\$\{petId\}\/memories/);
   assert.match(memoryUi, /memorialSpaceHref|moodJournalHref/);
   assert.doesNotMatch(memoryUi, /href=["']\/family/);

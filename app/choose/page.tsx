@@ -7,9 +7,15 @@ import {
 } from "@/lib/partner";
 import type { ServerSearchParams } from "@/lib/search-params";
 import { partnerEntryDestination } from "@/lib/partner-entry";
-import { isUuid } from "@/lib/pet-first-archive";
+import { dashboardHomePath } from "@/lib/entry-branch";
+import { readPreferredHomePet } from "@/lib/home-preference-server";
+import { loadEntryHome } from "@/lib/load-entry-home";
+import { requestedPetMissing, MISSING_PET_PATH } from "@/lib/remembered-pet";
+import { isPetFirstArchiveEnabled, isUuid } from "@/lib/pet-first-archive";
 import { parseServiceChannel } from "@/lib/service-channel";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { PetFirstUnavailable } from "@/components/pet-first-unavailable";
+import { WelcomeBack } from "@/components/welcome-back";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
@@ -46,7 +52,26 @@ export default async function ModeChoicePage({
   const petRaw = params.pet ?? params.petId;
   const petValue = Array.isArray(petRaw) ? petRaw[0] : petRaw;
   const petId = petValue && isUuid(petValue) ? petValue : null;
-  if (!code && !channel) return <EntryChoice petId={petId} />;
+  if (!code && !channel) {
+    if (isPetFirstArchiveEnabled()) {
+      const home = await loadEntryHome();
+      if (home.unavailable) return <PetFirstUnavailable />;
+      if (home.signedIn) {
+        if (requestedPetMissing(home.pets, petValue)) redirect(MISSING_PET_PATH);
+        const selected = home.pets.find((pet) => pet.petId.toLowerCase() === petId?.toLowerCase());
+        if (!selected && home.pets.length > 1) {
+          const preferred = await readPreferredHomePet(home);
+          if (preferred) redirect(dashboardHomePath(home.pets, preferred));
+          return <WelcomeBack pets={home.pets} displayName={home.displayName} />;
+        }
+        // An unset pet still needs this choice; never redirect it back to itself.
+        if (!selected || selected.lifeStatus !== "unspecified") {
+          redirect(dashboardHomePath(home.pets, selected?.petId));
+        }
+      }
+    }
+    return <EntryChoice petId={petId} />;
+  }
   if (!code) return <ModeChoice partnerCode={null} preservedQuery={preservedQuery} />;
 
   const supabase = createSupabaseServerClient();

@@ -17,6 +17,7 @@ const petRoster = readFileSync("components/pet-roster.tsx", "utf8");
 const myPetsPage = readFileSync("app/my/pets/page.tsx", "utf8");
 const petProfile = readFileSync("components/pet-first-profile.tsx", "utf8");
 const selector = readFileSync("components/pet-context-selector.tsx", "utf8");
+const switcher = readFileSync("components/pet-switcher-sheet.tsx", "utf8");
 const newPetPage = readFileSync("app/my/pets/new/page.tsx", "utf8");
 const petForm = readFileSync("components/pet-profile-form.tsx", "utf8");
 
@@ -86,13 +87,12 @@ test("My Pets keeps account management separate from the active pet and preserve
 
 test("pet selector stays compact for one pet and offers status, selection, and pet management for multiple pets", () => {
   assert.match(selector, /if \(pets\.length < 2\)/);
-  assert.match(selector, /<details/);
+  assert.match(selector, /<PetSwitcherSheet/);
   assert.match(selector, /selectedPetId/);
-  assert.match(selector, /statusLabels\[pet\.lifeStatus\]/);
+  assert.match(switcher, /statusLabels\[pet\.lifeStatus\]/);
   assert.match(selector, /manageHref/);
-  assert.match(selector, /closePetSelector\(event\); onNavigate\?\.\(event, hrefFor\(pet\)\)/, "pet selection closes before client navigation or a draft prompt");
-  assert.match(selector, /function closePetSelector[\s\S]*?currentTarget\.closest\("details"\)[\s\S]*?disclosure\.open = false/);
-  assert.match(selector, /onClick=\{closePetSelector\}[^>]*>\{manageLabel\}/, "manage-pets navigation also closes the selector");
+  assert.match(switcher, /close\(\);[\s\S]*?onNavigate\?\.\(event, hrefFor\(pet\)\)/, "pet selection closes before client navigation or a draft prompt");
+  assert.match(switcher, /onClick=\{close\}[^>]*>\{manageLabel\}/, "manage-pets navigation also closes the selector");
 });
 
 test("adding a pet preserves the old selection on cancel and opens the new pet after save", () => {

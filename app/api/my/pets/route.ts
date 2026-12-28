@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   if (unavailable) return unavailable;
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   const parsed = parsePetCreateInput(body);
-  if (!parsed.ok) return privateJson({ error: parsed.error }, 400);
+  if (!parsed.ok) return privateJson({ error: parsed.error, field: parsed.field }, 400);
 
   const sourceTrialPetId = body && typeof body.sourceTrialPetId === "string" ? body.sourceTrialPetId : null;
   if (sourceTrialPetId) {
@@ -100,6 +100,7 @@ export async function POST(request: Request) {
   // before PostgreSQL returns undefined_column (42703). The configured project
   // currently has no walking_habits column, so both codes must enter the same
   // compatibility path.
+  const hasDetails = [parsed.value.species, parsed.value.birthday, parsed.value.adoptedOn, parsed.value.traits, parsed.value.walkingHabits].some(Boolean);
   const missingColumn = created.error?.code === "42703" || created.error?.code === "PGRST204";
   if (missingColumn && parsed.value.walkingHabits) {
     console.error("[pet-first] walking habits migration required; refusing to drop the submitted value");
@@ -137,6 +138,9 @@ export async function POST(request: Request) {
     }
     console.error(`[pet-first] profile insert without walking_habits failed code=${withoutWalkingHabits.error?.code ?? "unknown"}`);
 
+    // Saving less than the user entered must never look like success.
+    if (hasDetails) return privateJson({ error: "save_failed" }, 503);
+
     const withStatus = await writer
       .from("soul_trace_pets")
       .insert({ owner_user_id: access.user.id, pet_name: parsed.value.petName, life_status: parsed.value.lifeStatus })
@@ -162,6 +166,8 @@ export async function POST(request: Request) {
     console.error(`[pet-first] selected profile status could not be persisted code=${created.error?.code ?? "unknown"} missingColumn=${missingColumn}`);
     return privateJson({ error: "save_failed" }, 503);
   }
+
+  if (hasDetails) return privateJson({ error: "save_failed" }, 503);
 
   const fallback = await writer
     .from("soul_trace_pets")

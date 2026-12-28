@@ -157,7 +157,7 @@ export function CreateHub({
         </section>
       </main>
 
-      <StoryTabbar current="create" {...tabs} className="border-t border-[#e8e2d8] !bg-white" contentClassName="!max-w-md" />
+      <StoryTabbar current="create" {...tabs} />
     </div>
   );
 }

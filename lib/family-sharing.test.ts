@@ -18,6 +18,7 @@ import {
   type PetPerson,
 } from "./pet-family.ts";
 import { nameWalk, nameWalks, type PetWalk } from "./pet-walks.ts";
+import { fakeRequest, loadApp } from "./test-support/app-harness.mjs";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const migration = read("supabase/migration_family_sharing.sql");
@@ -302,11 +303,23 @@ test("the access guard checks the role explicitly before reading a shared pet", 
   assert.match(server, /const role = await resolvePetRole\(access\.supabase, access\.user\.id, petId\);[\s\S]*?if \(!role\) return \{ ok: false as const, response: privateJson\(\{ error: "not_found" \}, 404\) \};/);
   assert.match(server, /rpc\("pet_access_role", \{ p_pet_id: petId \}\)/);
   const data = read("lib/pet-first-archive-data.ts");
-  // Owner-only loaders are unchanged; shared pets appear only when a screen opts in.
-  assert.match(data, /options\?\.includeShared \? loadSharedPetRows\(supabase\) : Promise\.resolve\(\[\]\)/);
   assert.match(data, /export async function loadPetProfile\(supabase: AuthClient, userId: string, petId: string\) \{[\s\S]*?\.eq\("owner_user_id", userId\)/);
   // A family member never writes thumbnails into the owner's folder.
   assert.match(data, /ref\.path\.startsWith\(`\$\{userId\}\/`\)/);
+});
+
+test("shared pets are read only when a screen opts in", async () => {
+  const row = (pet_id: string, owner_user_id: string) => ({ pet_id, owner_user_id, pet_name: "Bori", life_status: "living", created_at: "2026-01-01T00:00:00Z" });
+  const [mine, theirs] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  const request = { tables: { soul_trace_pets: [row(mine, "user-1"), row(theirs, "user-2")] }, rpcs: { list_shared_pets: [{ pet_id: theirs }] } };
+  const { loadPetHome } = loadApp("lib/pet-first-archive-data.ts");
+  const list = async (options?: { includeShared: boolean }) => {
+    const { calls, client } = fakeRequest(request);
+    const home = await loadPetHome(client, "user-1", options);
+    return { asked: calls.includes("list_shared_pets"), pets: home.pets.map((pet: { petId: string; access: string }) => [pet.petId, pet.access]) };
+  };
+  assert.deepEqual(await list(), { asked: false, pets: [[mine, "owner"]] });
+  assert.deepEqual(await list({ includeShared: true }), { asked: true, pets: [[mine, "owner"], [theirs, "family"]] });
 });
 
 test("only the permitted screens list shared pets", () => {

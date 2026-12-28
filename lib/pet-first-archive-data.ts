@@ -43,8 +43,11 @@ export type HomePet = {
   access?: PetRole;
 };
 
-/** Opt in to pets shared with the user. Only screens family members may open pass it. */
-export type PetListOptions = { includeShared?: boolean };
+/**
+ * Opt in to pets shared with the user. Only screens family members may open pass it.
+ * `strictShared` fails the whole load when the shared list could not be read in full.
+ */
+export type PetListOptions = { includeShared?: boolean; strictShared?: boolean };
 
 type PetListRow = { pet_id: string; pet_name: string; created_at: string; life_status?: string | null; species?: string | null; birthday?: string | null };
 
@@ -52,12 +55,13 @@ type PetListRow = { pet_id: string; pet_name: string; created_at: string; life_s
 async function loadPetRowsFor(supabase: AuthClient, userId: string, options?: PetListOptions) {
   const [owned, shared] = await Promise.all([
     loadOwnedPetRows(supabase, userId),
-    options?.includeShared ? loadSharedPetRows(supabase) : Promise.resolve([]),
+    options?.includeShared ? loadSharedPetRows(supabase) : Promise.resolve({ rows: [], error: null }),
   ]);
   if (owned.error) return { error: owned.error, rows: [] as (PetListRow & { access: PetRole })[], sharedCount: 0 };
+  if (shared.error && options?.strictShared) return { error: shared.error, rows: [] as (PetListRow & { access: PetRole })[], sharedCount: 0 };
   const ownedRows = ((owned.data ?? []) as PetListRow[]).map((row) => ({ ...row, access: "owner" as PetRole }));
   const ownedIds = new Set(ownedRows.map((row) => row.pet_id));
-  const sharedRows = shared
+  const sharedRows = shared.rows
     .filter((row) => !ownedIds.has(row.pet_id))
     .map((row) => ({ ...row, access: "family" as PetRole }));
   return { error: null, rows: [...ownedRows, ...sharedRows], sharedCount: sharedRows.length };

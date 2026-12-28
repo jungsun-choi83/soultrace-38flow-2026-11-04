@@ -2414,7 +2414,7 @@ export function PolaroidGenerationExperience({
 
         {mockMode ? <p className={`mt-5 rounded-full border border-[#d9c2b0] bg-[#f6ebe3] px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-[#3e6274] ${bodyFont}`}>{t("seasonalPolaroid.generation.mockBadge")}</p> : null}
       </section>
-      <StoryTabbar className={archive ? "!fixed inset-x-0 !border-[#E5DFD3] !bg-white" : ""} current={archive && memorial ? "journey" : memorial || archive ? "memories" : "create"} {...storyTabProps(petFirstCopy(lang), petId, true, lifeStatusFromPolaroidStatus(status))} />
+      <StoryTabbar className={archive ? "!fixed inset-x-0" : ""} current={archive && memorial ? "journey" : memorial || archive ? "memories" : "create"} {...storyTabProps(petFirstCopy(lang), petId, true, lifeStatusFromPolaroidStatus(status))} />
     </main>
   );
 }

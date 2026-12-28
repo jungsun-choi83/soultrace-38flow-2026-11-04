@@ -5,8 +5,9 @@ import type { Locale } from "@/lib/i18n";
 
 /**
  * KO | EN 전환. 활성 #8fb4c8, 비활성 그레이. 부모에서 우측 정렬(flex justify-end)로 둡니다.
+ * `touch` makes each segment at least 44 x 44px; screens opt in.
  */
-export function LanguageToggle({ tone = "night", compact = false }: { tone?: "night" | "paper"; compact?: boolean }) {
+export function LanguageToggle({ tone = "night", compact = false, touch = false }: { tone?: "night" | "paper"; compact?: boolean; touch?: boolean }) {
   const { lang, setLang } = useLocale();
   const paper = tone === "paper";
 
@@ -17,7 +18,7 @@ export function LanguageToggle({ tone = "night", compact = false }: { tone?: "ni
         type="button"
         onClick={() => setLang(value)}
         aria-pressed={active}
-        className={`${compact ? "min-h-11 px-1.5 text-[12px]" : "min-h-9 px-2 py-1 text-[13px] sm:text-[14px]"} font-medium tracking-wide transition ${
+        className={`${compact ? "min-h-11 px-1.5 text-[12px]" : "min-h-9 px-2 py-1 text-[13px] sm:text-[14px]"}${touch ? " min-h-11 min-w-11" : ""} font-medium tracking-wide transition ${
           paper
             ? active ? "text-[#2f5568]" : "text-[#9a8b7c] hover:text-[#6b5d50]"
             : active ? "text-[#8fb4c8]" : "text-[#6b6b6b] hover:text-[#a3a3a3]"

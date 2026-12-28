@@ -4,7 +4,7 @@ import { useLocale } from "@/components/locale-provider";
 import { ACCOUNT_NAME_COPY, accountNameInput } from "@/lib/account-name";
 import { DISPLAY_NAME_MAX } from "@/lib/pet-family";
 import { storyTabProps } from "@/components/pet-first-home";
-import { useBackHref, useWithBack } from "@/components/storybook/story-back";
+import { BackNavLink, useBackHref, useWithBack } from "@/components/storybook/story-back";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import { petFirstCopy } from "@/lib/storybook-copy";
 import { clearRememberedPetCookie } from "@/lib/remembered-pet";
@@ -182,7 +182,7 @@ export function AccountSettings({
 
   return (
     <div className={`st-body flex min-h-[100svh] flex-col overflow-x-clip bg-[#F8F5EE] text-[#2F352D] ${ko ? "break-keep" : ""}`}>
-      <header className="sticky top-0 z-20 border-b border-[#E5DFD3] bg-[#F8F5EE]/95 px-4 py-3 backdrop-blur"><div className="mx-auto flex w-full max-w-xl items-center gap-3"><Link href={backHref} aria-label={ko ? "뒤로" : "Back"} className="grid size-10 shrink-0 place-items-center rounded-full text-xl hover:bg-[#F3EFE6]">←</Link><h1 className="st-headline min-w-0 flex-1 truncate text-base font-semibold">{title}</h1>{screen !== "account" ? <Link href={withBack(settingsUrl("account"))} className="text-xs font-semibold text-[#526447]">{ko ? "계정" : "Account"}</Link> : null}</div></header>
+      <header className="sticky top-0 z-20 border-b border-[#E5DFD3] bg-[#F8F5EE]/95 px-4 py-3 backdrop-blur"><div className="mx-auto flex w-full max-w-xl items-center gap-3"><BackNavLink href={backHref} ariaLabel={ko ? "뒤로" : "Back"} className="grid size-11 shrink-0 place-items-center rounded-full text-xl hover:bg-[#F3EFE6]">←</BackNavLink><h1 className="st-headline min-w-0 flex-1 truncate text-base font-semibold">{title}</h1>{screen !== "account" ? <Link href={withBack(settingsUrl("account"))} className="text-xs font-semibold text-[#526447]">{ko ? "계정" : "Account"}</Link> : null}</div></header>
       <main className="mx-auto w-full max-w-xl flex-1 space-y-4 px-4 pb-8 pt-5">
         {screen === "account" ? <>
           <section className="rounded-2xl border border-[#E5DFD3] bg-white p-4"><div className="flex items-center gap-3"><div className="grid size-12 shrink-0 place-items-center rounded-full bg-[#F3EFE6] text-[#526447]"><SettingsIcon name="account" /></div><div className="min-w-0"><p className="text-sm font-semibold">{email || (ko ? "계정 정보 없음" : "Account information unavailable")}</p><p className="mt-1 text-xs text-[#77786F]">{ko ? "SoulTrace 계정" : "SoulTrace account"}</p></div></div>{accountName.available ? <div className="mt-3 border-t border-[#EEE9DF] pt-3"><AccountNameRow initialName={accountName.name} /></div> : null}</section>
@@ -229,7 +229,7 @@ export function AccountSettings({
           <Link href={settingsUrl("data")} className="block rounded-full border border-[#E5DFD3] bg-white px-4 py-3 text-center text-sm font-semibold">{copy.settingsDeleteCancel}</Link>
         </> : null}
       </main>
-      <StoryTabbar current="pet" {...storyTabProps(copy, petId, true, lifeStatus)} className="border-t border-[#E5DFD3] !bg-white" contentClassName="!max-w-xl" />
+      <StoryTabbar current="pet" {...storyTabProps(copy, petId, true, lifeStatus)} />
     </div>
   );
 }

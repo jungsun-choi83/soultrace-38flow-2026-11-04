@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useLocale } from "@/components/locale-provider";
 import { useWithBack } from "@/components/storybook/story-back";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
-import { PetContextSelector } from "@/components/pet-context-selector";
+import { HomeHeader } from "@/components/home-header";
 import { petHomeHref, petsOnBranch } from "@/lib/entry-branch";
 import { formatHomeMemoryDate, homeMemoryPreviewTitle, recentMemoriesForPet } from "@/lib/home-memory-preview";
 import { memorialSpaceHref, memoriesHref, memoriesMonthHref, memoryDetailHref, memoryRecordHref, moodJournalHref } from "@/lib/memory-library";
@@ -34,10 +34,7 @@ const COPY = {
     noMemorialBody: "다른 아이를 선택하거나 추억 공간을 만들 수 있어요.",
     empty: "먼저 아이를 등록해 추억을 간직할 공간을 만들어 보세요.",
     addPet: "아이 등록하기",
-    choosePet: "아이 선택",
-    managePets: "아이 전환 · 관리",
-    currentPet: "현재 아이",
-    settings: "설정",
+    managePets: "반려동물 관리",
     unknownDate: "날짜 정보 없음",
     photo: "사진 기록",
     video: "영상 기록",
@@ -63,10 +60,7 @@ const COPY = {
     noMemorialBody: "Choose another pet or create a memorial profile.",
     empty: "Add your pet to begin keeping your memories together.",
     addPet: "Add a pet",
-    choosePet: "Choose a pet",
-    managePets: "Switch · Manage pets",
-    currentPet: "Current pet",
-    settings: "Settings",
+    managePets: "Manage pets",
     unknownDate: "Date not available",
     photo: "Photo memory",
     video: "Video memory",
@@ -111,25 +105,7 @@ export function MemorialHome({
 
   return (
     <div data-testid="memorial-home" className={`st-paper st-body flex min-h-[100svh] flex-col overflow-x-clip !bg-[#F8F5EE] text-[#2F352D] ${en ? "" : "break-keep"}`}>
-      <header className="sticky top-0 z-20 border-b border-[#E5DFD3] bg-[#F8F5EE]/95 px-5 py-3 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-md items-center justify-between gap-3">
-          <Link href={petHomeHref(petId, homeStatus)} className="st-headline text-xl tracking-tight text-[#2F352D]">SoulTrace</Link>
-          <div className="flex min-w-0 items-center gap-1.5">
-            <PetContextSelector
-              variant="header"
-              pets={pets}
-              selectedPetId={petId}
-              statusLabels={{ living: tabs.living, memorial: tabs.memorial, unspecified: tabs.unspecified }}
-              selectedLabel={copy.currentPet}
-              emptyLabel={copy.choosePet}
-              manageLabel={copy.managePets}
-              manageHref={petId ? `/my/pets?pet=${encodeURIComponent(petId)}` : "/my/pets"}
-              hrefFor={(pet) => petHomeHref(pet.petId, pet.lifeStatus)}
-            />
-            {petId ? <Link href={settingsPagePath(petId)} aria-label={copy.settings} className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-[#5E6058] hover:bg-[#EEE9F1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#756580]"><SettingsIcon /></Link> : null}
-          </div>
-        </div>
-      </header>
+      <HomeHeader pets={pets} petId={petId} homeHref={petHomeHref(petId, homeStatus)} settingsHref={settingsPagePath(petId)} signedIn={signedIn} />
 
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-5 pb-8 pt-4">
         {!selected ? (
@@ -199,7 +175,7 @@ export function MemorialHome({
         )}
       </main>
 
-      <StoryTabbar current="home" {...storyTabProps(tabs, petId, signedIn, homeStatus)} className="border-t border-[#E5DFD3] !bg-white" contentClassName="!max-w-md" />
+      <StoryTabbar current="home" {...storyTabProps(tabs, petId, signedIn, homeStatus)} />
     </div>
   );
 }
@@ -284,6 +260,3 @@ function PawIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" className="size-8" fill="currentColor"><ellipse cx="12" cy="15.5" rx="4.6" ry="3.6" /><ellipse cx="6.5" cy="9" rx="1.8" ry="2.2" /><ellipse cx="10" cy="6.5" rx="1.7" ry="2.1" /><ellipse cx="14" cy="6.5" rx="1.7" ry="2.1" /><ellipse cx="17.5" cy="9" rx="1.8" ry="2.2" /></svg>;
 }
 
-function SettingsIcon() {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1 1.7-1.7 2.9-2-.5a7.8 7.8 0 0 1-1.5.9l-.4 2h-3.4l-.4-2a7.8 7.8 0 0 1-1.5-.9l-2 .5-1.7-2.9 1-1.7a7.5 7.5 0 0 1 0-1.8l-1-1.7 1.7-2.9 2 .5a7.8 7.8 0 0 1 1.5-.9l.4-2h3.4l.4 2a7.8 7.8 0 0 1 1.5.9l2-.5 1.7 2.9-1 1.7a7.5 7.5 0 0 1 0 1.8Z" transform="translate(-1 -1) scale(1.08)" /></svg>;
-}

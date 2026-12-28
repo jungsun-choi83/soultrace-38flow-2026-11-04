@@ -144,6 +144,6 @@ export function PolaroidPhotoPicker({
         <button type="button" onClick={onContinue} disabled={!selectedPhotoId || petLoading || petError || photoLoading} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#526447] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#7D906E] disabled:cursor-not-allowed disabled:opacity-45">{archiveCopy.continue}</button>
       </div>
     </section>
-    <StoryTabbar current={memorial ? "memories" : "create"} {...storyTabProps(petFirstCopy(lang), petId, true, lifeStatus)} className="border-t border-[#E5DFD3] !bg-white" contentClassName="!max-w-md" />
+    <StoryTabbar current={memorial ? "memories" : "create"} {...storyTabProps(petFirstCopy(lang), petId, true, lifeStatus)} />
   </main>;
 }

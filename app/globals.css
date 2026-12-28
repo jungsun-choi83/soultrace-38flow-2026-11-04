@@ -13,10 +13,10 @@
   box-sizing: border-box;
 }
 
+/* No overflow here: body then hands its own to the page. Set on both, body becomes a
+   scroller of its own and every sticky header and tab bar stops sticking. */
 html {
   min-height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
 }
 
 body {

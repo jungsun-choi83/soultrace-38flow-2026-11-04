@@ -168,7 +168,7 @@ export function MemoryDetailsScreen({ pet, entryId }: { pet: PetProfile; entryId
         </> : null}
         {notice ? <p aria-live="polite" className="text-center text-xs text-[#5E6058]">{notice}</p> : null}
       </main>
-      <StoryTabbar current={currentTab} {...tabProps} className="border-t border-[#E5DFD3] !bg-white" contentClassName="!max-w-md" />
+      <StoryTabbar current={currentTab} {...tabProps} />
     </div>
   );
 }

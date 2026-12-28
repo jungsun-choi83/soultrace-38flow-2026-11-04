@@ -8,13 +8,15 @@ import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import { storyTabProps } from "@/components/pet-first-home";
 import { useLocale } from "@/components/locale-provider";
 import { petFirstCopy } from "@/lib/storybook-copy";
+import type { LifeStatus } from "@/lib/pet-first-archive";
 import { safeBackPath } from "@/lib/back-link";
 import { PetThemeController } from "@/components/pet-theme-controller";
 
 export type SubscriptionScreen = "usage" | "premium" | "plans" | "checkout" | "result" | "subscription";
 
-export function SubscriptionExperienceBoundary({ screen }: { screen: SubscriptionScreen }) {
-  return <Suspense fallback={<div className="min-h-[100svh] bg-[#F8F5EE]"/>}><SubscriptionExperience screen={screen}/></Suspense>;
+/** `lifeStatus` is the selected pet's, for the screens with a tab bar. */
+export function SubscriptionExperienceBoundary({ screen, lifeStatus = null }: { screen: SubscriptionScreen; lifeStatus?: LifeStatus | null }) {
+  return <Suspense fallback={<div className="min-h-[100svh] bg-[#F8F5EE]"/>}><SubscriptionExperience screen={screen} lifeStatus={lifeStatus}/></Suspense>;
 }
 
 const title: Record<SubscriptionScreen, { en: string; ko: string }> = {
@@ -34,7 +36,7 @@ function route(screen: SubscriptionScreen, petId: string | null, extra: Record<s
   return query ? `${path}?${query}` : path;
 }
 
-export function SubscriptionExperience({ screen }: { screen: SubscriptionScreen }) {
+export function SubscriptionExperience({ screen, lifeStatus = null }: { screen: SubscriptionScreen; lifeStatus?: LifeStatus | null }) {
   const { lang } = useLocale();
   const ko = lang === "ko";
   const copy = petFirstCopy(lang);
@@ -127,7 +129,7 @@ export function SubscriptionExperience({ screen }: { screen: SubscriptionScreen 
         <div className="grid gap-2 sm:grid-cols-2"><Link href={link("plans")} className="rounded-full border border-[#E5DFD3] bg-white px-4 py-3 text-center text-sm font-semibold">{ko ? "요금제 확인" : "Review plans"}</Link><Link href={withBack(createReturn)} className="rounded-full bg-[#526447] px-4 py-3 text-center text-sm font-semibold text-white">{ko ? "만들기로 돌아가기" : "Return to creation"}</Link></div>
       </> : null}
     </main>
-    {(screen === "subscription" || screen === "usage") ? <StoryTabbar current="pet" {...storyTabProps(copy, petId, true, null)} className="border-t border-[#E5DFD3] !bg-white" contentClassName="!max-w-xl"/> : null}
+    {(screen === "subscription" || screen === "usage") ? <StoryTabbar current="pet" {...storyTabProps(copy, petId, true, lifeStatus)} /> : null}
   </div>;
 }
 

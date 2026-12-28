@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 import { storyHomeHref, storyTabHrefs } from "./story-tabs.ts";
+import { fakeRequest, openPage } from "./test-support/app-harness.mjs";
 
 const PET = "11111111-1111-4111-8111-111111111111";
 
@@ -57,12 +58,22 @@ test("the remembered pet is written only in the browser after a page is shown", 
   for (const route of ["app/dashboard/page.tsx", "app/dashboard/living/page.tsx", "app/dashboard/memorial/page.tsx"]) {
     const source = readFileSync(route, "utf8");
     assert.doesNotMatch(source, /cookies\(\)\.set|document\.cookie/, route);
-    assert.match(source, /readRememberedPet\(\)/, route);
   }
 });
 
-test("Home routes read the remembered pet through the access-checked helpers", () => {
-  assert.match(readFileSync("app/dashboard/page.tsx", "utf8"), /dashboardPetId\(home\.pets, selectedPetId, await readRememberedPet\(\)\)/);
+test("only the living and memorial Homes use the remembered pet; /dashboard always asks", async () => {
+  process.env.NEXT_PUBLIC_PET_FIRST_ARCHIVE = "1";
+  const OTHER = "22222222-2222-4222-8222-222222222222";
+  const pet = (pet_id: string, life_status: string) => ({ pet_id, pet_name: "Bori", life_status, owner_user_id: "user-1", created_at: "2026-01-01T00:00:00Z" });
+  for (const status of ["living", "memorial"]) {
+    const request = { tables: { soul_trace_pets: [pet(OTHER, status), pet(PET, status)] } };
+    fakeRequest({ ...request, remembered: PET });
+    assert.equal((await openPage("app/dashboard/page.tsx")).shows, "WelcomeBack");
+    fakeRequest({ ...request, remembered: PET });
+    assert.equal((await openPage(`app/dashboard/${status}/page.tsx`)).props.selectedPetId, PET);
+    fakeRequest({ ...request, remembered: "33333333-3333-4333-8333-333333333333" });
+    assert.equal((await openPage(`app/dashboard/${status}/page.tsx`)).props.selectedPetId, null, "a pet this account cannot open is ignored");
+  }
   assert.match(readFileSync("app/dashboard/living/page.tsx", "utf8"), /branchHomePetId\(home\.pets, "living", requested, remembered\)/);
   assert.match(readFileSync("app/dashboard/memorial/page.tsx", "utf8"), /branchHomePetId\(home\.pets, "memorial", requested, remembered\)/);
   // Signed-out visitors never use it.

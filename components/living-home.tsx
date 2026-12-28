@@ -3,7 +3,7 @@
 import { useWithBack } from "@/components/storybook/story-back";
 import { StoryTabbar } from "@/components/storybook/story-tabbar";
 import { useLocale } from "@/components/locale-provider";
-import { petHomeHref, petsOnBranch } from "@/lib/entry-branch";
+import { petsOnBranch } from "@/lib/entry-branch";
 import { letterHrefForPet, memoriesMonthHref, memoriesTimelineHref, memoryRecordHref, polaroidHrefFromArchive } from "@/lib/memory-library";
 import { daysTogether, seoulToday } from "@/lib/pet-first-archive";
 import type { HomePet, HomeRecent } from "@/lib/pet-first-archive-data";
@@ -11,15 +11,12 @@ import { nextAdoptionAnniversary } from "@/lib/living-anniversary";
 import { petFirstCopy } from "@/lib/storybook-copy";
 import { storyHomeHref, storyTabProps } from "@/lib/story-tabs";
 import { viewerPhotoHref } from "@/lib/back-link";
-import { PetContextSelector } from "@/components/pet-context-selector";
+import { HomeHeader } from "@/components/home-header";
+import { settingsPagePath } from "@/lib/pet-family";
 import Link from "next/link";
 
 const COPY = {
   en: {
-    brand: "SoulTrace",
-    currentPet: "Current pet",
-    choosePet: "Choose a pet",
-    managePets: "Manage pets",
     together: (count: number) => `Together for ${count.toLocaleString("en-US")} days`,
     daysMissing: "Add an adoption date to see your days together.",
     dateNotReached: "The adoption date is in the future, so the count has not started.",
@@ -49,10 +46,6 @@ const COPY = {
     familyReadOnly: "You can view shared memories. Pet creation tools are available to the owner.",
   },
   ko: {
-    brand: "SoulTrace",
-    currentPet: "현재 반려동물",
-    choosePet: "반려동물 선택",
-    managePets: "반려동물 관리",
     together: (count: number) => `함께한 지 ${count.toLocaleString("ko-KR")}일`,
     daysMissing: "입양일을 추가하면 함께한 날짜를 볼 수 있어요.",
     dateNotReached: "입양일이 지나면 함께한 날짜를 확인할 수 있어요.",
@@ -120,24 +113,7 @@ export function LivingHome({
 
   return (
     <div data-testid="living-home" className="st-paper st-body flex min-h-[100svh] flex-col overflow-x-clip !bg-[#F8F5EE] !bg-none text-[#242720]">
-      <header className="sticky top-0 z-20 border-b border-[#e8e2d8] bg-[#f8f6f1]/95 px-4 py-3 backdrop-blur">
-        <div className="mx-auto flex max-w-md items-center justify-between gap-3">
-          <Link href={storyHomeHref(petId, signedIn, homeStatus)} className="st-headline text-xl tracking-tight text-[#283b30]">{copy.brand}</Link>
-          <div className="min-w-0 max-w-[68%] shrink-0">
-            <PetContextSelector
-              variant="header"
-              pets={pets}
-              selectedPetId={petId}
-              statusLabels={{ living: statusLabel("living", lang), memorial: statusLabel("memorial", lang), unspecified: statusLabel("unspecified", lang) }}
-              selectedLabel={copy.currentPet}
-              emptyLabel={copy.choosePet}
-              manageLabel={copy.managePets}
-              manageHref={petId ? `/my/pets?pet=${encodeURIComponent(petId)}` : "/my/pets"}
-              hrefFor={(pet) => petHomeHref(pet.petId, pet.lifeStatus)}
-            />
-          </div>
-        </div>
-      </header>
+      <HomeHeader pets={pets} petId={petId} homeHref={storyHomeHref(petId, signedIn, homeStatus)} settingsHref={settingsPagePath(petId)} signedIn={signedIn} />
 
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pb-8 pt-4">
         {signedIn && pets.length === 0 ? <EmptyPets copy={copy} /> : null}
@@ -201,7 +177,7 @@ export function LivingHome({
         </> : null}
       </main>
 
-      <StoryTabbar current="home" {...tabs} className="!border-[#e8e2d8] !bg-white" contentClassName="!max-w-md" />
+      <StoryTabbar current="home" {...tabs} />
     </div>
   );
 }
@@ -255,11 +231,6 @@ function NoLivingPets({ copy }: { copy: (typeof COPY)["en"] | (typeof COPY)["ko"
     <p className="text-sm text-[#555a52]">{copy.noLivingPets}</p>
     <Link href="/my/pets" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full border border-[#c9d2c4] px-5 text-sm font-semibold text-[#526c52]">{copy.backToPets}</Link>
   </section>;
-}
-
-function statusLabel(status: HomePet["lifeStatus"], lang: "ko" | "en") {
-  if (lang === "en") return status === "memorial" ? "Memorial" : status === "living" ? "Living" : "Status not set";
-  return status === "memorial" ? "구름 위의 아이" : status === "living" ? "함께 지내는 아이" : "상태 미설정";
 }
 
 function memoryTimestamp(item: HomeRecent) {

@@ -284,8 +284,8 @@ textarea.st-field {
   margin-top: auto;
   min-height: var(--st-tabbar-height);
   padding: 6px max(8px, env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-  border-top: 1px solid #d9c2b0;
-  background: #e7f0f4;
+  border-top: 1px solid #e5dfd3;
+  background: #fff;
 }
 
 .st-tab {
@@ -317,12 +317,12 @@ textarea.st-field {
 }
 
 .st-tabbar-memorial .st-tab {
-  color: #5e5169;
+  color: #53465d;
 }
 
 .st-tabbar-memorial .st-tab[aria-current="page"] {
   color: #fff;
-  background: #756580;
+  background: #82738e;
 }
 
 /* A tapped tab shows as selected at once, while its screen is on the way. */
@@ -334,7 +334,7 @@ textarea.st-field {
 
 .st-tabbar-memorial .st-tab:has([data-link-pending]) {
   color: #fff;
-  background: #756580;
+  background: #82738e;
 }
 
 .st-tabbar:has([data-link-pending]) .st-tab[aria-current="page"]:not(:has([data-link-pending])) {
@@ -344,7 +344,12 @@ textarea.st-field {
 }
 
 .st-tabbar-memorial:has([data-link-pending]) .st-tab[aria-current="page"]:not(:has([data-link-pending])) {
-  color: #5e5169;
+  color: #53465d;
+}
+
+.st-tab:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
 }
 
 @media (max-width: 360px) {
@@ -544,7 +549,7 @@ html[data-st-pet-theme="memorial"] .st-tabbar .st-tab {
   color: #53465d;
 }
 
-html[data-st-pet-theme="memorial"] .st-tabbar .st-tab[aria-current="page"],
+html[data-st-pet-theme="memorial"] .st-tabbar:not(:has([data-link-pending])) .st-tab[aria-current="page"],
 html[data-st-pet-theme="memorial"] .st-tabbar .st-tab:has([data-link-pending]) {
   background-color: #82738e !important;
   color: #fff !important;

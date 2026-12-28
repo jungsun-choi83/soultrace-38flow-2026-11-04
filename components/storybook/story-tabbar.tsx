@@ -19,25 +19,25 @@ export function StoryTabbar({
   petId = null,
   lifeStatus,
   className = "",
-  contentClassName = "",
 }: {
   current: StoryTab;
   labels: Record<StoryTab, string>;
   hrefs: Record<StoryTab, string>;
   petId?: string | null;
   lifeStatus?: LifeStatus | null;
+  /** Placement only; the look is the same on every screen (.st-tabbar). */
   className?: string;
-  contentClassName?: string;
 }) {
   const tabs = lifeStatus === "memorial" ? MEMORIAL_TABS : LIVING_TABS;
   return (
     <>
       <PetThemeController petId={petId} lifeStatus={lifeStatus} />
       <nav aria-label="SoulTrace" className={`st-tabbar ${lifeStatus === "memorial" ? "st-tabbar-memorial" : ""} ${className}`}>
-        <div className={`mx-auto grid max-w-xl grid-cols-4 gap-0.5 px-1 py-1 ${contentClassName}`}>
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-0.5 px-1 py-1">
           {tabs.map((tab) => (
             <Link key={tab} href={hrefs[tab]} prefetch={false} aria-current={current === tab ? "page" : undefined} className="st-tab relative z-[1]">
-              <TabIcon tab={tab} />
+              {/* A living pet's Memories tab is its Journey, so it carries the Journey icon. */}
+              <TabIcon tab={tab === "memories" && lifeStatus === "living" ? "journey" : tab} />
               <span>{labels[tab]}</span>
               <TabPendingMark />
             </Link>

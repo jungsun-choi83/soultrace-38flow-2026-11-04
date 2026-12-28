@@ -35,6 +35,8 @@ const FAVORITES_MARK = "\n◆ ";
 
 export function splitPetNotes(traits: string | null | undefined): { personality: string | null; favorites: string | null } {
   if (!traits) return { personality: null, favorites: null };
+  // Favorites saved without a personality start with the mark itself.
+  if (traits.startsWith(FAVORITES_MARK.trimStart())) return { personality: null, favorites: traits.slice(FAVORITES_MARK.trimStart().length).trim() || null };
   const index = traits.indexOf(FAVORITES_MARK);
   if (index === -1) return { personality: traits, favorites: null };
   return {
@@ -111,6 +113,14 @@ function parseOptionalText(value: unknown, max: number): string | null | undefin
   return text;
 }
 
+/** Like parseOptionalText, for notes that may have several lines. */
+function parseOptionalNotes(value: unknown, max: number): string | null | undefined {
+  if (typeof value !== "string") return parseOptionalText(value, max);
+  const text = value.replace(/\r\n?/g, "\n").replace(/\t/g, " ").trim();
+  // Check everything but the line breaks for control characters.
+  return text.length > max || parseOptionalText(text.replace(/\n/g, " "), max) === undefined ? undefined : text || null;
+}
+
 function parseOptionalDate(value: unknown): string | null | undefined {
   if (value === undefined || value === null || value === "") return null;
   if (typeof value !== "string" || !DATE_PATTERN.test(value)) return undefined;
@@ -128,19 +138,21 @@ function parseOptionalDate(value: unknown): string | null | undefined {
 
 export function parsePetCreateInput(
   body: unknown,
-): { ok: true; value: PetCreateInput } | { ok: false; error: "invalid_pet" } {
+): { ok: true; value: PetCreateInput } | { ok: false; error: "invalid_pet"; field?: string } {
   if (!body || typeof body !== "object") return { ok: false, error: "invalid_pet" };
   const record = body as Record<string, unknown>;
   const petName = parsePetName(record.petName ?? record.pet_name);
   const lifeStatus = parseLifeStatus(record.lifeStatus ?? record.life_status);
   const species = parseOptionalText(record.species, 40);
-  const personality = parseOptionalText(record.traits, 400);
-  const favorites = parseOptionalText(record.favorites, 200);
-  const walkingHabits = parseOptionalText(record.walkingHabits ?? record.walking_habits, 240);
+  const personality = parseOptionalNotes(record.traits, 400);
+  const favorites = parseOptionalNotes(record.favorites, 200);
+  const walkingHabits = parseOptionalNotes(record.walkingHabits ?? record.walking_habits, 240);
   const birthday = parseOptionalDate(record.birthday);
   const adoptedOn = parseOptionalDate(record.adoptedOn ?? record.adopted_on);
   if (!petName || !lifeStatus || species === undefined || personality === undefined || favorites === undefined || walkingHabits === undefined || birthday === undefined || adoptedOn === undefined) {
-    return { ok: false, error: "invalid_pet" };
+    const fields = { petName: petName ?? undefined, lifeStatus: lifeStatus ?? undefined, species, birthday, adoptedOn, traits: personality, favorites, walkingHabits };
+    const field = Object.entries(fields).find(([, parsed]) => parsed === undefined)?.[0];
+    return { ok: false, error: "invalid_pet", field };
   }
   return { ok: true, value: { petName, lifeStatus, species, birthday, adoptedOn, traits: joinPetNotes(personality, favorites), walkingHabits } };
 }
@@ -180,8 +192,8 @@ export function parsePetPatchInput(
     value.species = species;
   }
   if ("traits" in record || "favorites" in record) {
-    const personality = "traits" in record ? parseOptionalText(record.traits, 400) : null;
-    const favorites = "favorites" in record ? parseOptionalText(record.favorites, 200) : null;
+    const personality = "traits" in record ? parseOptionalNotes(record.traits, 400) : null;
+    const favorites = "favorites" in record ? parseOptionalNotes(record.favorites, 200) : null;
     if (personality === undefined || favorites === undefined) return { ok: false, error: "invalid_pet" };
     value.traits = joinPetNotes(personality, favorites);
   }
@@ -196,17 +208,17 @@ export function parsePetPatchInput(
     value.adoptedOn = adoptedOn;
   }
   if ("walkingHabits" in record || "walking_habits" in record) {
-    const walkingHabits = parseOptionalText(record.walkingHabits ?? record.walking_habits, 240);
+    const walkingHabits = parseOptionalNotes(record.walkingHabits ?? record.walking_habits, 240);
     if (walkingHabits === undefined) return { ok: false, error: "invalid_pet" };
     value.walkingHabits = walkingHabits;
   }
   if ("specialBehaviors" in record || "special_behaviors" in record) {
-    const specialBehaviors = parseOptionalText(record.specialBehaviors ?? record.special_behaviors, 400);
+    const specialBehaviors = parseOptionalNotes(record.specialBehaviors ?? record.special_behaviors, 400);
     if (specialBehaviors === undefined) return { ok: false, error: "invalid_pet" };
     value.specialBehaviors = specialBehaviors;
   }
   if ("familyStories" in record || "family_stories" in record) {
-    const familyStories = parseOptionalText(record.familyStories ?? record.family_stories, 1200);
+    const familyStories = parseOptionalNotes(record.familyStories ?? record.family_stories, 1200);
     if (familyStories === undefined) return { ok: false, error: "invalid_pet" };
     value.familyStories = familyStories;
   }

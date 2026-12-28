@@ -287,7 +287,7 @@ export function MemorialSpace({ profile, initialDraft, initialBackground }: {
           </div>
         </section> : null}
       </main>
-      <StoryTabbar current="memories" {...storyTabProps(petFirstCopy(lang), petId, true, "memorial")} className="!border-[#D3C9DC] !bg-[#F8F5EE]" />
+      <StoryTabbar current="memories" {...storyTabProps(petFirstCopy(lang), petId, true, "memorial")} />
     </div>
   );
 }
@@ -295,7 +295,7 @@ export function MemorialSpace({ profile, initialDraft, initialBackground }: {
 export function MemorialSpaceClosed({ reason, petId = null, lifeStatus = null }: { reason: "not_memorial" | "not_found"; petId?: string | null; lifeStatus?: LifeStatus | null }) {
   const { lang } = useLocale();
   const copy = petFirstCopy(lang);
-  return <div className={`st-paper st-grain st-body min-h-[100svh] ${lang === "ko" ? "break-keep" : ""}`}><main className="mx-auto flex min-h-[100svh] max-w-xl items-center px-4 py-10"><StoryState kind="empty" scene="memorial" title={reason === "not_memorial" ? copy.notMemorialSpace : copy.notFound} action={<Link href={petHomeHref(petId, lifeStatus)} className="st-btn st-btn-quiet">{copy.tabs.home}</Link>} /></main><StoryTabbar current="memories" {...storyTabProps(copy, petId, Boolean(petId), "memorial")} className="!border-[#D3C9DC] !bg-[#F8F5EE]" /></div>;
+  return <div className={`st-paper st-grain st-body min-h-[100svh] ${lang === "ko" ? "break-keep" : ""}`}><main className="mx-auto flex min-h-[100svh] max-w-xl items-center px-4 py-10"><StoryState kind="empty" scene="memorial" title={reason === "not_memorial" ? copy.notMemorialSpace : copy.notFound} action={<Link href={petHomeHref(petId, lifeStatus)} className="st-btn st-btn-quiet">{copy.tabs.home}</Link>} /></main><StoryTabbar current="memories" {...storyTabProps(copy, petId, Boolean(petId), "memorial")} /></div>;
 }
 
 function formatDate(value: string, lang: string): string {
