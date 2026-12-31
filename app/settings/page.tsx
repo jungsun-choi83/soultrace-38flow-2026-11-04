@@ -51,6 +51,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       petId={pet?.petId ?? null}
       screen={screen}
       lifeStatus={pet?.lifeStatus ?? null}
+      ownsPet={Boolean(pet) && pet?.access !== "family"}
       familyHref={familyAvailable && pet ? familyPagePath(pet.petId) : null}
       accountName={accountName}
     />

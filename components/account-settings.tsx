@@ -24,6 +24,7 @@ export function AccountSettings({
   petId,
   screen = "account",
   lifeStatus = null,
+  ownsPet = false,
   familyHref = null,
   accountName = { available: false },
 }: {
@@ -31,6 +32,8 @@ export function AccountSettings({
   petId: string | null;
   screen?: AccountSettingsScreen;
   lifeStatus?: LifeStatus | null;
+  /** Only the owner can move a pet to Memory Space. */
+  ownsPet?: boolean;
   /** Family management for the selected pet, once family sharing is available. */
   familyHref?: string | null;
   /** The account name shown to family; the row appears once the migration is applied. */
@@ -208,6 +211,7 @@ export function AccountSettings({
           <SettingsCard title={ko ? "개인 데이터" : "Personal data"} detail={ko ? "계정에서 내보낼 수 있는 기록을 파일로 준비합니다." : "Prepare the records available for your account as downloadable files."}>{exportButton}{exportError ? <p role="alert" className="mt-2 text-xs text-[#9b5b42]">{copy.settingsExportFailed}</p> : null}</SettingsCard>
           <SettingsGroup title={ko ? "내 기록 및 미디어" : "Records & media"}><SettingsLink icon="photo" label={ko ? "업로드한 사진과 반려동물 기록" : "Uploaded photos & pet records"} detail={ko ? "프로필, 사진, 보관 기록" : "Profiles, photos and saved memories"} href={withBack(memoryCategoryHref("photo"))} /><SettingsLink icon="terms" label={ko ? "AI 편지" : "AI Letters"} detail={ko ? "편지 필터가 선택된 기록 화면" : "Open records with the Letters filter selected"} href={withBack(memoryCategoryHref("letter"))} /><SettingsLink icon="spark" label={ko ? "AI 폴라로이드" : "AI Polaroids"} detail={ko ? "폴라로이드 필터가 선택된 기록 화면" : "Open records with the Polaroids filter selected"} href={withBack(memoryCategoryHref("polaroid"))} /><SettingsLink icon="device" label={ko ? "연결된 기기" : "Connected devices"} detail={petId ? (ko ? "기기 상태 및 연결 관리" : "View device status and connections") : (ko ? "반려동물 선택 후 이용 가능" : "Available after choosing a pet")} href={withBack(petId ? `/my/devices?pet=${encodeURIComponent(petId)}` : "/my/pets")} /></SettingsGroup>
           <SettingsGroup title={ko ? "법률 문서" : "Legal documents"}><SettingsLink icon="privacy" label={copy.privacyLink} href="/privacy-policy" /><SettingsLink icon="terms" label={copy.termsLink} href="/terms-of-service" /></SettingsGroup>
+          {petId && ownsPet && lifeStatus === "living" ? <SettingsGroup title={ko ? "아이와 이별했을 때" : "If your pet has passed away"}><SettingsLink icon="spark" label={ko ? "기억 공간으로 전환하기" : "Switch to Memory Space"} detail={ko ? "사진과 편지는 모두 그대로 남아요." : "Photos and letters all stay as they are."} href={withBack(`/my/pets/${encodeURIComponent(petId)}/edit?focus=status`)} /></SettingsGroup> : null}
           <Link href={withBack(settingsUrl("delete"))} className="flex min-h-12 items-center justify-between rounded-xl border border-[#E7CFC7] bg-white px-4 text-sm font-medium text-[#8B463B]"><span className="flex items-center gap-3"><SettingsIcon name="delete" />{ko ? "계정 삭제 안내" : "Account deletion information"}</span><span aria-hidden="true">›</span></Link>
         </> : null}
 

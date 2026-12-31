@@ -729,6 +729,13 @@ export function folderMemoryCount(lang: Locale, count: number): string {
   return fill(count === 1 ? copy.folderCountOne : copy.folderCountMany, { COUNT: count });
 }
 
+/** "고야가" / "별이가": the subject form of a pet's name. */
+export function withKoreanGa(name: string): string {
+  const code = name.charCodeAt(name.length - 1);
+  const hangul = code >= 0xac00 && code <= 0xd7a3;
+  return `${name}${hangul && (code - 0xac00) % 28 !== 0 ? "이가" : "가"}`;
+}
+
 export function withKoreanWa(name: string): string {
   const code = name.charCodeAt(name.length - 1);
   const hangul = code >= 0xac00 && code <= 0xd7a3;
