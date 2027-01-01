@@ -23,6 +23,8 @@ type PetProfileFormProps = {
   photoPreviewUrl?: string | null;
   polaroidPreviewUrl?: string | null;
   initialError?: "profile" | "photo" | null;
+  /** Opened from Settings or the status review: show the Memory Space switch. */
+  showStatus?: boolean;
   initial?: {
     petName: string;
     lifeStatus: LifeStatus;
@@ -438,6 +440,7 @@ function PetProfileEditForm({
   photoPreviewUrl = null,
   initial,
   initialError = null,
+  showStatus = false,
 }: PetProfileFormProps & { mode: "edit" }) {
   const router = useRouter();
   const { lang } = useLocale();
@@ -546,9 +549,9 @@ function PetProfileEditForm({
         <div className="grid gap-3 sm:grid-cols-2"><Field id="pet-birthday" label={copy.birthday} hint={copy.optional}><input id="pet-birthday" name="birthday" type="date" defaultValue={initial?.birthday ?? ""} className="st-field !border-[#E5DFD3] !bg-[#F7F4ED]" /></Field><Field id="pet-adopted" label={copy.adopted} hint={copy.optional}><input id="pet-adopted" name="adoptedOn" type="date" defaultValue={initial?.adoptedOn ?? ""} className="st-field !border-[#E5DFD3] !bg-[#F7F4ED]" /></Field></div>
       </section>
       <Link href={withBack(`/my/pets/${encodeURIComponent(petId ?? "")}?pet=${encodeURIComponent(petId ?? "")}`)} className="flex items-center justify-between rounded-xl border border-[#E5DFD3] bg-white px-4 py-3"><span><span className="block text-sm font-medium">{lang === "en" ? "Personality & Preferences" : "성격 및 취향 정보 설정"}</span><span className="text-xs text-[#77786F]">{lang === "en" ? "Favorites, habits and more" : "간식, 습관, 가족만 아는 이야기"}</span></span><span aria-hidden="true">›</span></Link>
-      {initial?.lifeStatus === "living" ? (
+      {initial?.lifeStatus === "living" ? <input type="hidden" name="lifeStatus" value="living" /> : null}
+      {initial?.lifeStatus === "living" ? !showStatus ? null : (
         <section id="status" className="rounded-lg border border-[#D3C9DC] bg-[#EEE9F1] p-4 text-[#372B46]">
-          <input type="hidden" name="lifeStatus" value="living" />
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold leading-6">{lang === "en" ? "Switch to Memory Space" : "기억 공간으로 전환하기"}</h2>

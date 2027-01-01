@@ -54,8 +54,8 @@ export function SubscriptionExperience({ screen }: { screen: SubscriptionScreen 
 
   const link = (target: SubscriptionScreen, extra?: Record<string, string>) => withBack(route(target, petId, extra));
   const notice = ko
-    ? "현재 결제 제공업체, 유료 요금, 크레딧 구매 및 구독 상태 연동이 설정되어 있지 않습니다. 무료 이용과 저장된 기록은 기존 규칙대로 유지됩니다."
-    : "A payment provider, paid prices, credit purchases and subscription-status integration are not configured. Existing free access and saved records continue under their current rules.";
+    ? "지금은 결제 없이 무료로 쓸 수 있어요."
+    : "SoulTrace is free to use right now. No payment is needed.";
 
   return <div className={`st-paper st-body flex min-h-[100svh] flex-col !bg-[#F8F5EE] !bg-none text-[#2F352D] ${ko ? "break-keep" : ""}`}>
     {screen !== "subscription" && screen !== "usage" ? <PetThemeController petId={petId} /> : null}
@@ -71,9 +71,9 @@ export function SubscriptionExperience({ screen }: { screen: SubscriptionScreen 
       {screen === "subscription" ? <>
         <section className="rounded-2xl border border-[#E5DFD3] bg-white p-5">
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#77786F]">{ko ? "현재 이용" : "CURRENT ACCESS"}</p>
-          <h2 className="st-headline mt-2 text-xl">{ko ? "기존 무료 이용" : "Existing free access"}</h2>
-          <p className="mt-2 text-sm leading-6 text-[#5E6058]">{ko ? "유료 구독이 설정되거나 확인된 기록이 없습니다. 현재 무료 생성 규칙과 저장된 결과는 그대로 적용됩니다." : "No paid subscription is configured or recorded. Existing free creation rules and saved results remain in effect."}</p>
-          <div className="mt-4 divide-y divide-[#E5DFD3] rounded-xl bg-[#F3EFE6] px-4"><div className="flex items-center justify-between gap-3 py-3"><span className="text-sm">{ko ? "자동 갱신" : "Renewal"}</span><span className="text-sm text-[#77786F]">{ko ? "해당 없음" : "Not applicable"}</span></div><div className="flex items-center justify-between gap-3 py-3"><span className="text-sm">{ko ? "변경 및 해지" : "Plan changes & cancellation"}</span><span className="text-right text-xs text-[#77786F]">{ko ? "유료 구독 미설정" : "No paid subscription"}</span></div></div>
+          <h2 className="st-headline mt-2 text-xl">{ko ? "무료 이용 중" : "Free access"}</h2>
+          <p className="mt-2 text-sm leading-6 text-[#5E6058]">{ko ? "만든 편지와 폴라로이드는 그대로 보관돼요." : "Your letters and Polaroids stay saved."}</p>
+          <div className="mt-4 divide-y divide-[#E5DFD3] rounded-xl bg-[#F3EFE6] px-4"><div className="flex items-center justify-between gap-3 py-3"><span className="text-sm">{ko ? "자동 갱신" : "Renewal"}</span><span className="text-sm text-[#77786F]">{ko ? "해당 없음" : "Not applicable"}</span></div><div className="flex items-center justify-between gap-3 py-3"><span className="text-sm">{ko ? "변경 및 해지" : "Plan changes & cancellation"}</span><span className="text-right text-xs text-[#77786F]">{ko ? "해당 없음" : "Not applicable"}</span></div></div>
         </section>
         <section className="grid gap-3 sm:grid-cols-2">
           <Link href={link("usage")} className="rounded-2xl border border-[#E5DFD3] bg-white p-4"><span className="text-sm font-semibold">{ko ? "무료 이용 현황" : "Free Usage"}</span><span className="mt-1 block text-xs leading-5 text-[#77786F]">{ko ? "무료 규칙과 이용 기록 안내" : "Free rules and available usage information"}</span></Link>
@@ -116,7 +116,7 @@ export function SubscriptionExperience({ screen }: { screen: SubscriptionScreen 
 
       {screen === "checkout" ? <>
         <section className="rounded-2xl border border-[#E5DFD3] bg-white p-5"><p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#77786F]">{ko ? "선택 항목" : "SELECTED ITEM"}</p><h2 className="st-headline mt-2 text-xl">{selectedPlan === "credits" ? (ko ? "추가 크레딧" : "Additional credits") : "Premium"}</h2><div className="mt-4 flex items-center justify-between border-t border-[#E5DFD3] pt-4"><span className="text-sm">{ko ? "결제 금액" : "Amount due"}</span><span className="text-sm font-semibold">{ko ? "미설정" : "Not configured"}</span></div></section>
-        <section className="rounded-2xl border border-[#E5DFD3] bg-white p-5"><h3 className="text-sm font-semibold">{ko ? "결제 수단" : "Payment method"}</h3><p className="mt-2 text-sm leading-6 text-[#77786F]">{ko ? "결제 제공업체가 연결되지 않았습니다." : "No payment provider is connected."}</p><label className="mt-4 flex items-start gap-3 border-t border-[#E5DFD3] pt-4 text-xs leading-5 text-[#5E6058]"><input type="checkbox" disabled className="mt-0.5 accent-[#526447]"/><span>{ko ? "필수 동의 항목은 결제 기능 준비 후 표시됩니다." : "Required consent will be presented when checkout is available."}</span></label></section>
+        <section className="rounded-2xl border border-[#E5DFD3] bg-white p-5"><h3 className="text-sm font-semibold">{ko ? "결제 수단" : "Payment method"}</h3><p className="mt-2 text-sm leading-6 text-[#77786F]">{ko ? "결제 기능을 준비하고 있어요." : "Payment is not available yet."}</p><label className="mt-4 flex items-start gap-3 border-t border-[#E5DFD3] pt-4 text-xs leading-5 text-[#5E6058]"><input type="checkbox" disabled className="mt-0.5 accent-[#526447]"/><span>{ko ? "필수 동의 항목은 결제 기능 준비 후 표시됩니다." : "Required consent will be presented when checkout is available."}</span></label></section>
         <button type="button" disabled className="w-full cursor-not-allowed rounded-full bg-[#526447]/50 px-4 py-3.5 text-sm font-semibold text-white">{ko ? "결제 기능 준비 중" : "Payment unavailable"}</button>
         <div className="grid gap-2 sm:grid-cols-2"><Link href={link("plans")} className="rounded-full border border-[#E5DFD3] px-4 py-3 text-center text-sm font-semibold">{ko ? "요금제 다시 보기" : "Review plans"}</Link><Link href={withBack(createReturn)} className="rounded-full border border-[#E5DFD3] px-4 py-3 text-center text-sm font-semibold">{ko ? "만들기로 돌아가기" : "Return to creation"}</Link></div>
         <p className="rounded-xl bg-[#F3EFE6] p-4 text-xs leading-5 text-[#5E6058]">{notice}</p>

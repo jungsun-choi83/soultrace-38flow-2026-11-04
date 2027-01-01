@@ -29,6 +29,7 @@ export default async function EditPetPage({
   const query = await searchParams;
   const rawPhotoError = Array.isArray(query.photoError) ? query.photoError[0] : query.photoError;
   const rawContinueTo = Array.isArray(query.continueTo) ? query.continueTo[0] : query.continueTo;
+  const focus = Array.isArray(query.focus) ? query.focus[0] : query.focus;
   if (!isUuid(petId)) notFound();
   const supabase = await createSupabaseAuthServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
@@ -48,6 +49,7 @@ export default async function EditPetPage({
         photoPreviewUrl={avatarUrl}
         continueTo={rawContinueTo ?? null}
         initialError={rawPhotoError === "1" ? "photo" : null}
+        showStatus={focus === "status"}
         initial={{
           petName: result.profile.petName,
           lifeStatus: result.profile.lifeStatus,

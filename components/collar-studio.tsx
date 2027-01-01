@@ -25,6 +25,7 @@ import { useRouter } from "next/navigation";
 import { settingsPagePath } from "@/lib/pet-family";
 import { formatWalkDuration } from "@/lib/pet-walks";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { COLLAR_BLE_PROFILE } from "@/lib/collar-protocol";
 import { COLLAR_PHOTO_ACCEPT, processCollarPhoto, validateCollarPhotoFile } from "@/lib/collar-photo";
 import { collarContactStorageKey, COLLAR_CONTACT_MAX_LENGTH, validateCollarContactPhone } from "@/lib/collar-contact";
 import { buildCollarNotices, type CollarNotice } from "@/lib/collar-notifications";
@@ -52,7 +53,7 @@ const CONNECTION_COPY = {
     bluetoothSimulated: "시뮬레이션 연결",
     noCollarTitle: "목걸이가 연결되어 있지 않아요",
     noCollarBody: "목걸이 없이도 디자인을 꾸미고 미리 볼 수 있어요.",
-    hardwarePending: "실제 블루투스 연결은 목걸이 설정이 준비된 뒤 사용할 수 있어요.",
+    hardwarePending: "목걸이가 출시되면 연결할 수 있어요.",
     realConnecting: "블루투스로 목걸이를 찾고 연결하는 중이에요…",
     reconnectingTitle: "다시 연결하는 중",
     reconnectingBody: "목걸이를 가까이 두고 화면을 열어 두세요.",
@@ -117,7 +118,7 @@ const COPY = {
     beforeConnectBody: "배터리와 동기화 정보는 실제 연결 이후 확인할 수 있어요.",
     howToConnect: "다음 화면 보기",
     connectTitle: "아직 기기를 찾을 수 없어요",
-    connectBody: "블루투스 페어링은 목걸이 펌웨어가 준비된 뒤에 열려요. 지금은 화면 꾸미기만 미리 볼 수 있고, 연결되었다고 표시하지 않아요.",
+    connectBody: "목걸이는 출시 준비 중이에요. 지금은 화면을 미리 꾸며 볼 수 있어요.",
     todayTitle: "오늘은 무엇을 할까요?",
     todayCount: "4가지 핵심 기능",
     faceTile: "원형 화면 꾸미기",
@@ -198,7 +199,7 @@ const COPY = {
     bottom: "아래쪽에 보여줄 정보",
     brightness: "화면 밝기",
     wake: "화면 켜짐 방식",
-    wakeNote: "항상 켜짐은 배터리 소모가 커요. 움직임 감지는 실제 착용 조건에서 펌웨어를 검증한 뒤 지원 여부를 정해요.",
+    wakeNote: "항상 켜짐은 배터리 소모가 커요. 움직임 감지는 실제로 채워 보고 확인한 뒤 알려 드릴게요.",
     toSend: "설정 요약 보기",
     sendEyebrow: "READY TO SEND",
     sendTitle: "이 화면을\n목걸이에 보내기",
@@ -312,7 +313,7 @@ const COPY = {
     bottom: "Bottom information",
     brightness: "Brightness",
     wake: "Screen wake",
-    wakeNote: "Always-on uses much more battery. Motion wake will be confirmed after firmware testing on a worn collar.",
+    wakeNote: "Always-on uses much more battery. We will confirm motion wake after testing it on a worn collar.",
     toSend: "Review settings",
     sendEyebrow: "READY TO SEND",
     sendTitle: "Send this screen\nto the collar",
@@ -838,9 +839,6 @@ function CollarConnectionPanel({ t, name }: { t: CollarCopy; name: string }) {
   const { lang } = useLocale();
   const statusCopy = CONNECTION_COPY[lang === "en" ? "en" : "ko"];
   const collar = useCollar();
-  const [demoDialogOpen, setDemoDialogOpen] = useState(false);
-  const [demoDeviceSelected, setDemoDeviceSelected] = useState(true);
-  const [demoPairingBusy, setDemoPairingBusy] = useState(false);
   const [pairingBusy, setPairingBusy] = useState(false);
   const fill = (text: string) => text.replaceAll("%NAME%", name);
   const connected = collar.device.link === "connected";
@@ -878,7 +876,7 @@ function CollarConnectionPanel({ t, name }: { t: CollarCopy; name: string }) {
     if (kind === "nearby") {
       if (real && collar.pairing === "paired") return { state: "done", text: lang === "en" ? "Paired" : "페어링됨" };
       if (demoConnected) return { state: "done", text: lang === "en" ? "Demo Collar paired" : "데모 Collar 페어링됨" };
-      if (demoPairingBusy || pairingBusy || collar.connecting) return { state: "loading", text: lang === "en" ? "Finding and pairing" : "기기 검색 및 페어링 중" };
+      if (pairingBusy || collar.connecting) return { state: "loading", text: lang === "en" ? "Finding and pairing" : "기기 검색 및 페어링 중" };
       if (real && collar.pairing === "not_paired") return { state: "pending", text: lang === "en" ? "Device found · ready to pair" : "기기 찾음 · 페어링 대기" };
       if (collar.pairing === "other_device") return { state: "pending", text: lang === "en" ? "Paired to another device" : "다른 기기에 페어링됨" };
       if (collar.pairing === "unavailable") return { state: "pending", text: lang === "en" ? "Pairing unavailable" : "페어링할 수 없음" };
@@ -922,19 +920,11 @@ function CollarConnectionPanel({ t, name }: { t: CollarCopy; name: string }) {
       {phaseText || outcomeText ? <p role="status" className="mt-2 text-xs text-[#5E6058]">{phaseText ?? outcomeText}</p> : null}
 
       <div className="mt-4 grid gap-2">
-        {!connected ? <button type="button" disabled={busy} onClick={() => { if (collar.support === "available") void collar.connectBluetooth(); else setDemoDialogOpen(true); }} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#526447] px-4 text-sm font-semibold text-white disabled:opacity-50"><BluetoothIcon/>{lang === "en" ? "Connect via Bluetooth" : "블루투스로 연결"}</button> : null}
+        {!connected ? <button type="button" disabled={busy || collar.support !== "available"} onClick={() => void collar.connectBluetooth()} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#526447] px-4 text-sm font-semibold text-white disabled:opacity-50"><BluetoothIcon/>{COLLAR_BLE_PROFILE ? (lang === "en" ? "Connect via Bluetooth" : "블루투스로 연결") : (lang === "en" ? "Coming soon" : "출시 준비 중")}</button> : null}
         {real && collar.pairing === "not_paired" ? <button type="button" disabled={busy || pairingBusy} onClick={() => { setPairingBusy(true); void collar.pairCollar().catch(() => undefined).finally(() => setPairingBusy(false)); }} className="st-btn st-btn-quiet w-full">{pairingBusy ? (lang === "en" ? "Pairing…" : "페어링 중…") : fill(t.pair)}</button> : null}
         {connected && (collar.device.simulated || collar.pairing === "paired") ? <button type="button" disabled={busy} onClick={() => void collar.syncNow()} className="st-btn st-btn-sage w-full">{phaseText ?? t.syncNow}</button> : null}
-        {connected ? <button type="button" disabled={collar.syncPhase !== "idle" || collar.device.link === "reconnecting"} onClick={() => { setDemoDialogOpen(false); setDemoPairingBusy(false); void collar.disconnect(); }} className="st-btn st-btn-quiet w-full">{t.disconnect}</button> : null}
+        {connected ? <button type="button" disabled={collar.syncPhase !== "idle" || collar.device.link === "reconnecting"} onClick={() => { void collar.disconnect(); }} className="st-btn st-btn-quiet w-full">{t.disconnect}</button> : null}
       </div>
-      {demoDialogOpen ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2F352D]/45 px-5 py-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !demoPairingBusy) setDemoDialogOpen(false); }}>
-        <section role="dialog" aria-modal="true" aria-labelledby="collar-demo-dialog-title" className="w-full max-w-sm rounded-2xl border border-[#E5DFD3] bg-[#F8F5EE] p-5 shadow-xl">
-          <div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#E5DFD3] bg-white text-[#526447]"><BluetoothIcon/></span><div className="min-w-0"><h3 id="collar-demo-dialog-title" className="text-base font-semibold text-[#2F352D]">{lang === "en" ? "Choose a Collar" : "Collar 선택"}</h3><p className="mt-1 text-xs leading-5 text-[#5E6058]">{lang === "en" ? "Demo mode · no real Bluetooth device will be paired." : "데모 모드 · 실제 블루투스 기기와 페어링되지 않아요."}</p></div></div>
-          <p className="mb-2 mt-5 text-xs font-semibold text-[#5E6058]">{lang === "en" ? "Nearby devices" : "주변 기기"}</p>
-          <button type="button" aria-pressed={demoDeviceSelected} onClick={() => setDemoDeviceSelected((value) => !value)} className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left ${demoDeviceSelected ? "border-2 border-[#526447] bg-white text-[#2F352D]" : "border-[#E5DFD3] bg-white text-[#5E6058]"}`}><span className="flex min-w-0 items-center gap-3"><BluetoothIcon/><span className="min-w-0"><span className="block break-words text-sm font-semibold">SoulTrace Collar</span><span className="mt-0.5 block text-xs text-[#77786F]">{lang === "en" ? "Demo device · no hardware" : "데모 기기 · 하드웨어 없음"}</span></span></span><span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full border ${demoDeviceSelected ? "border-[#526447] bg-[#526447] text-white" : "border-[#9BAA8D]"}`}>{demoDeviceSelected ? "✓" : null}</span></button>
-          <div className="mt-5 grid grid-cols-2 gap-2"><button type="button" disabled={demoPairingBusy} onClick={() => setDemoDialogOpen(false)} className="min-h-11 rounded-full border border-[#E5DFD3] bg-white px-4 text-sm font-semibold text-[#2F352D] disabled:opacity-50">{lang === "en" ? "Cancel" : "취소"}</button><button type="button" disabled={!demoDeviceSelected || demoPairingBusy} onClick={() => { setDemoPairingBusy(true); void collar.connect().then(() => setDemoDialogOpen(false)).finally(() => setDemoPairingBusy(false)); }} className="min-h-11 rounded-full bg-[#526447] px-4 text-sm font-semibold text-white disabled:opacity-50">{demoPairingBusy ? (lang === "en" ? "Pairing…" : "페어링 중…") : lang === "en" ? "Pair" : "페어링"}</button></div>
-        </section>
-      </div> : null}
       {real ? <p className="mt-3 text-xs leading-5 text-[color:var(--st-text-soft)]">{t.foregroundNote}</p> : null}
     </section>
   );
@@ -1210,7 +1200,7 @@ function CollarDesignScreen({ t, labels, name, petId, archiveHref, here, archive
       <div className="mt-5 grid grid-cols-3 gap-2" role="group" aria-label={en ? "Display options" : "화면 옵션"}>
         {layouts.map((item) => <button key={item.id} type="button" aria-pressed={layout === item.id} onClick={() => chooseLayout(item.id)} title={item.hint} className={`min-h-12 rounded-xl border px-2 py-2 text-center text-xs font-semibold leading-4 ${layout === item.id ? "border-[#526447] bg-[#F1F3ED] text-[#43543A] ring-1 ring-[#526447]" : "border-[#E5DFD3] bg-[#F8F5EE] text-[#5E6058]"}`}>{item.label}</button>)}
       </div>
-      <p className="mt-2 text-center text-[11px] leading-4 text-[#77786F]">{en ? "These framing choices preview here; the current Collar firmware applies the saved photo without crop settings." : "사진 배치 옵션은 미리보기용이에요. 현재 목걸이 펌웨어는 사진을 전송하지만 자르기 설정은 적용하지 않아요."}</p>
+      <p className="mt-2 text-center text-[11px] leading-4 text-[#77786F]">{en ? "The Collar screen may look slightly different from this preview." : "미리보기와 실제 화면이 조금 다를 수 있어요."}</p>
     </section>
 
     <section className="mt-6" aria-labelledby="collar-saved-photos-title">

@@ -78,6 +78,7 @@ import { exportSeasonalPolaroidPng } from "@/lib/seasonal-polaroid-export";
 import { LuArchive, LuCheck, LuDownload, LuPlus, LuChevronLeft, LuShare2 } from "@/components/icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
+import { withKoreanGa } from "@/lib/storybook-copy";
 
 const COMPOSE_TRIAL_THEME_IDS = ["spring-picnic", "summer-park", "autumn-walk", "sunny-window"] as const;
 
@@ -2310,7 +2311,11 @@ export function PolaroidGenerationExperience({
             ? composition
               ? (lang === "ko" ? petName + "의 폴라로이드가 완성됐어요" : petName + "’s Polaroid is ready")
               : t("seasonalPolaroid.generation.readyTitle")
-            : t("seasonalPolaroid.generation.developingTitle")}
+            : passed
+              ? t("seasonalPolaroid.generation.developingTitle")
+              : lang === "ko"
+                ? t("seasonalPolaroid.generation.developingTitleLiving").replace("%NAME%가", withKoreanGa(petName || "아이"))
+                : t("seasonalPolaroid.generation.developingTitleLiving").replace("%NAME%", petName || "Your pet")}
         </h1>
 
         {composition ? (
